@@ -782,7 +782,7 @@ public class MainActivity extends Activity {
                 }).setNegativeButton("Отмена", null).show());
         content.addView(out);
 
-        TextView hint = Ui.tv(this, "Виджет обновляется сам каждые ~30 минут, а также по кнопке ⟳ на нём. "
+        TextView hint = Ui.tv(this, "Данные с Дневник.ру и виджет обновляются сами каждые 10 минут, а также по кнопке ⟳ на нём. "
                 + "Если сервер Дневник.ру недоступен — показываются последние сохранённые данные.", 12, Ui.MUTED, false);
         hint.setLineSpacing(0, 1.25f);
         hint.setPadding(Ui.dp(this, 4), Ui.dp(this, 6), Ui.dp(this, 4), 0);
