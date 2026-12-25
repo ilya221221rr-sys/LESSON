@@ -116,8 +116,9 @@ public class LoginActivity extends Activity {
                 // Страница «Приложение запросило не разрешенные для него права доступа» —
                 // пишется и слитно, и раздельно, поэтому ищем по регулярке.
                 if (url != null && url.contains("dnevnik.ru")) {
-                    view.evaluateJavascript("(function(){var t=(document.body&&document.body.innerText||'').toLowerCase();"
-                            + "return /не\\s*разреш[её]нн|запросило.{0,40}прав|invalid_scope|unauthorized_client|invalid_client/.test(t)"
+                    view.evaluateJavascript("(function(){if(document.querySelector('input[type=password]'))return 'login';"
+                            + "var t=(document.body&&document.body.innerText||'').toLowerCase();"
+                            + "return /не\\s*разреш[её]нн|запросило.{0,40}прав|не\\s*авторизован|unauthori[sz]ed|invalid_scope|invalid_client/.test(t)"
                             + "?'bad_scope':'ok';})()", r -> {
                         if (r != null && r.contains("bad_scope")) tryNextScopes();
                     });

@@ -31,11 +31,14 @@ public class Api {
      */
     public static final String[] LOGIN_URLS = {
             OAUTH + CID_NEW + "&scope=CommonInfo,EducationalInfo",
+            // «дробные» права, которые используют новые клиенты Дневник.ру
+            OAUTH + CID_NEW + "&scope=Avatar,FullName,Schools,EduGroups,Lessons,Marks,Relatives,Roles",
+            // без списка прав — сервер выдаёт те, что разрешены этому client_id
+            OAUTH + CID_NEW,
             OAUTH + CID_OLD + "&scope=CommonInfo,ContactInfo,FriendsAndRelatives,EducationalInfo",
             OAUTH + CID_OLD + "&scope=CommonInfo,EducationalInfo",
             OAUTH + CID_NEW + "&scope=EducationalInfo",
             OAUTH + CID_NEW + "&scope=CommonInfo",
-            OAUTH + CID_OLD + "&scope=EducationalInfo",
     };
     public static final String LOGIN_URL = LOGIN_URLS[0];
 
