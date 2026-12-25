@@ -43,7 +43,18 @@ jobs:
           gradle-version: "8.7"
 
       - name: Build APK
-        run: gradle -p android --no-daemon assembleDebug
+        run: |
+          set -o pipefail
+          gradle -p android --no-daemon assembleDebug 2>&1 | tee build.log
+      - name: Report build errors
+        if: failure()
+        run: |
+          grep -E "error:|\.java:[0-9]+|\.xml:[0-9]+|What went wrong|AAPT" -A2 build.log | head -80 > errs.txt || true
+          split -l 12 errs.txt part_
+          for f in part_*; do
+            msg=$(sed -e 's/%/%25/g' "$f" | awk '{printf "%s%%0A", $0}')
+            echo "::error::$msg"
+          done
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
