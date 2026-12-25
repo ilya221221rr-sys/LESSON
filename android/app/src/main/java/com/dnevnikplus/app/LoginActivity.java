@@ -32,6 +32,8 @@ public class LoginActivity extends Activity {
     private TextView status;
     private boolean done = false;
     private int loginVariant = 0;
+    private int triedVariants = 0;
+    private static final String VARIANT_KEY = "loginVariant";
 
     @Override
     protected void onCreate(Bundle b) {
@@ -49,6 +51,9 @@ public class LoginActivity extends Activity {
         top.addView(title, Ui.weight(1));
         TextView paste = Ui.chip(this, "Вставить токен", Ui.CARD2, Ui.TEXT);
         paste.setOnClickListener(v -> askToken());
+        TextView other = Ui.chip(this, "Другой вариант", Ui.CARD2, Ui.TEXT);
+        other.setOnClickListener(v -> loadVariant(loginVariant + 1, "Пробуем другой вариант входа"));
+        top.addView(other);
         top.addView(paste);
         root.addView(top);
 
@@ -103,14 +108,16 @@ public class LoginActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 if (check(url)) return;
-                if (url != null && url.contains("error=") && url.contains("scope")) {
+                // Ошибка в редиректе (error=invalid_scope / unauthorized_client / access_denied …)
+                if (url != null && url.contains("error=") && !url.contains("access_denied")) {
                     tryNextScopes();
                     return;
                 }
-                // Страница ошибки «запросило неразрешенные права» — пробуем меньший набор прав
-                if (url != null && url.contains("login.dnevnik.ru")) {
+                // Страница «Приложение запросило не разрешенные для него права доступа» —
+                // пишется и слитно, и раздельно, поэтому ищем по регулярке.
+                if (url != null && url.contains("dnevnik.ru")) {
                     view.evaluateJavascript("(function(){var t=(document.body&&document.body.innerText||'').toLowerCase();"
-                            + "return (t.indexOf('неразрешенн')>=0||t.indexOf('неразрешённ')>=0||t.indexOf('invalid_scope')>=0)"
+                            + "return /не\\s*разреш[её]нн|запросило.{0,40}прав|invalid_scope|unauthorized_client|invalid_client/.test(t)"
                             + "?'bad_scope':'ok';})()", r -> {
                         if (r != null && r.contains("bad_scope")) tryNextScopes();
                     });
@@ -125,19 +132,27 @@ public class LoginActivity extends Activity {
                 }
             }
         });
-        web.loadUrl(Api.LOGIN_URL);
+        int saved = (int) Store.getLong(this, VARIANT_KEY);
+        loginVariant = (saved >= 0 && saved < Api.LOGIN_URLS.length) ? saved : 0;
+        web.loadUrl(Api.LOGIN_URLS[loginVariant]);
     }
 
-    /** Перезагружает вход со следующим (более узким) набором прав, если сервер отклонил текущий. */
+    private void loadVariant(int idx, String msg) {
+        if (done) return;
+        loginVariant = ((idx % Api.LOGIN_URLS.length) + Api.LOGIN_URLS.length) % Api.LOGIN_URLS.length;
+        status.setText(msg + " (" + (loginVariant + 1) + " из " + Api.LOGIN_URLS.length + ")…");
+        web.loadUrl(Api.LOGIN_URLS[loginVariant]);
+    }
+
+    /** Сервер отклонил текущий client_id/набор прав — пробуем следующий вариант. */
     private void tryNextScopes() {
         if (done) return;
-        if (loginVariant + 1 >= Api.LOGIN_URL_FALLBACKS.length) {
-            status.setText("Дневник.ру отклонил запрос прав. Войдите на сайте и нажмите «Вставить токен».");
+        triedVariants++;
+        if (triedVariants >= Api.LOGIN_URLS.length) {
+            status.setText("Дневник.ру отклонил все варианты входа. Войдите на сайте и нажмите «Вставить токен».");
             return;
         }
-        loginVariant++;
-        status.setText("Повторяем вход с другим набором прав…");
-        web.loadUrl(Api.LOGIN_URL_FALLBACKS[loginVariant]);
+        loadVariant(loginVariant + 1, "Дневник.ру отклонил права, пробуем другой вариант");
     }
 
     private boolean check(String url) {
@@ -155,6 +170,7 @@ public class LoginActivity extends Activity {
     private void finishWithToken(String tok) {
         if (done) return;
         done = true;
+        Store.putLong(this, VARIANT_KEY, loginVariant); // запоминаем рабочий вариант входа
         Store.setToken(this, tok);
         NotificationHelper.resetBaseline(this);
         Store.put(this, "personId", "");

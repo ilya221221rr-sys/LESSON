@@ -19,19 +19,25 @@ import java.util.regex.Pattern;
  */
 public class Api {
     public static final String BASE = "https://api.dnevnik.ru/v2/";
-    private static final String OAUTH =
-            "https://login.dnevnik.ru/oauth2?response_type=token&client_id=b8006d75-70a9-4291-885c-13d8511bb2ae&scope=";
+    private static final String OAUTH = "https://login.dnevnik.ru/oauth2?response_type=token&client_id=";
+    private static final String CID_NEW = "b8006d75-70a9-4291-885c-13d8511bb2ae";
+    private static final String CID_OLD = "bb97b3e445a340b9b9cab4b9ea0dbd6f";
+
     /**
-     * Этому client_id Дневник.ру разрешает только CommonInfo и EducationalInfo.
-     * Если запросить больше (например FriendsAndRelatives), сервер отвечает
-     * «приложение запросило неразрешенные для него права».
+     * Дневник.ру урезает права сторонних client_id и на лишнее право отвечает
+     * «приложение запросило не разрешенные для него права доступа».
+     * Поэтому при входе перебираем известные рабочие пары client_id + scope
+     * (из открытых клиентов Дневник.ру), а сработавший вариант запоминаем.
      */
-    public static final String LOGIN_URL = OAUTH + "CommonInfo,EducationalInfo";
-    /** Запасные варианты, если сервер снова урежет права: от полного набора к минимальному. */
-    public static final String[] LOGIN_URL_FALLBACKS = {
-            LOGIN_URL,
-            OAUTH + "CommonInfo",
+    public static final String[] LOGIN_URLS = {
+            OAUTH + CID_NEW + "&scope=CommonInfo,EducationalInfo",
+            OAUTH + CID_OLD + "&scope=CommonInfo,ContactInfo,FriendsAndRelatives,EducationalInfo",
+            OAUTH + CID_OLD + "&scope=CommonInfo,EducationalInfo",
+            OAUTH + CID_NEW + "&scope=EducationalInfo",
+            OAUTH + CID_NEW + "&scope=CommonInfo",
+            OAUTH + CID_OLD + "&scope=EducationalInfo",
     };
+    public static final String LOGIN_URL = LOGIN_URLS[0];
 
     public static class AuthException extends Exception {
         public AuthException(String m) {
