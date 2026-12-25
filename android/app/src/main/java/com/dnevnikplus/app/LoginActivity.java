@@ -35,6 +35,8 @@ public class LoginActivity extends Activity {
     private int triedVariants = 0;
     private static final String VARIANT_KEY = "loginVariant";
     private String[] urls;
+    /** true — обычный вход на сайт (cookie), false — OAuth-вход для API. */
+    private boolean webMode = true;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -55,8 +57,10 @@ public class LoginActivity extends Activity {
         TextView other = Ui.chip(this, "Другой вариант", Ui.CARD2, Ui.TEXT);
         other.setOnClickListener(v -> new AlertDialog.Builder(this)
                 .setTitle("Вариант входа")
-                .setItems(new CharSequence[]{"Следующий вариант", "Свой client_id…"}, (d, w) -> {
-                    if (w == 0) loadVariant(loginVariant + 1, "Пробуем другой вариант входа");
+                .setItems(new CharSequence[]{"Вход через сайт (можно через Госуслуги)",
+                        "Вход через API: следующий вариант", "Свой client_id…"}, (d, w) -> {
+                    if (w == 0) loadWeb();
+                    else if (w == 1) loadVariant(webMode ? loginVariant : loginVariant + 1, "Вход через API");
                     else askOwnClient();
                 }).show());
         top.addView(other);
@@ -108,11 +112,16 @@ public class LoginActivity extends Activity {
 
             @Override
             public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
-                check(url);
+                if (webMode) checkWeb(view, url, false);
+                else check(url);
             }
 
             @Override
             public void onPageFinished(WebView view, String url) {
+                if (webMode) {
+                    checkWeb(view, url, true);
+                    return;
+                }
                 if (check(url)) return;
                 // Ошибка в редиректе (error=invalid_scope / unauthorized_client / access_denied …)
                 if (url != null && url.contains("error=") && !url.contains("access_denied")) {
@@ -142,12 +151,68 @@ public class LoginActivity extends Activity {
         urls = Api.loginUrls(this);
         int saved = (int) Store.getLong(this, VARIANT_KEY);
         loginVariant = (saved >= 0 && saved < urls.length) ? saved : 0;
-        if (urls.length == 1) status.setText("Вход через ваше приложение (свой client_id)");
-        web.loadUrl(urls[loginVariant]);
+        if (urls.length == 1) {
+            // Есть свой client_id — входим через API
+            webMode = false;
+            status.setText("Вход через ваше приложение (свой client_id)");
+            web.loadUrl(urls[loginVariant]);
+        } else {
+            loadWeb();
+        }
+    }
+
+    /** Обычный вход на сайт dnevnik.ru: данные потом берутся с сайта по cookie-сессии. */
+    private void loadWeb() {
+        if (done) return;
+        webMode = true;
+        status.setText("Войдите на сайте Дневник.ру как обычно — можно через Госуслуги. "
+                + "Данные будут браться прямо с сайта.");
+        web.loadUrl(WebSync.LOGIN_URL);
+    }
+
+    /** Пользователь вошёл на сайт: мы на dnevnik.ru (не на странице входа) и есть cookie сессии. */
+    private void checkWeb(WebView view, String url, boolean pageLoaded) {
+        if (done || url == null) return;
+        String host;
+        try {
+            host = Uri.parse(url).getHost();
+        } catch (Exception e) {
+            return;
+        }
+        if (host == null) return;
+        host = host.toLowerCase();
+        if (!host.endsWith("dnevnik.ru") || host.startsWith("login.")) return;
+        if (WebSync.hasSession()) {
+            finishWeb();
+            return;
+        }
+        if (!pageLoaded) return;
+        // Запасная проверка, если cookie называется иначе: страница сайта без формы входа
+        view.evaluateJavascript("(function(){var h=document.documentElement.innerHTML;"
+                + "if(document.querySelector('input[type=password]'))return 'no';"
+                + "return (/\"isAuthenticated\"\\s*:\\s*true/.test(h)||document.querySelector('a[href*=logout]'))?'yes':'no';})()",
+                r -> {
+                    if (r != null && r.contains("yes")) finishWeb();
+                });
+    }
+
+    private void finishWeb() {
+        if (done) return;
+        done = true;
+        try {
+            CookieManager.getInstance().flush();
+        } catch (Exception ignored) {
+        }
+        WebSync.startSession(this);
+        NotificationHelper.resetBaseline(this);
+        setResult(RESULT_OK);
+        Toast.makeText(this, "Вход на сайт выполнен ✓", Toast.LENGTH_SHORT).show();
+        finish();
     }
 
     private void loadVariant(int idx, String msg) {
         if (done) return;
+        webMode = false;
         loginVariant = ((idx % urls.length) + urls.length) % urls.length;
         status.setText(msg + " (" + (loginVariant + 1) + " из " + urls.length + ")…");
         web.loadUrl(urls[loginVariant]);
@@ -220,7 +285,8 @@ public class LoginActivity extends Activity {
                     Store.putLong(this, VARIANT_KEY, 0);
                     urls = Api.loginUrls(this);
                     triedVariants = 0;
-                    loadVariant(0, urls.length == 1 ? "Вход через ваш client_id" : "Стандартный вход");
+                    if (urls.length == 1) loadVariant(0, "Вход через ваш client_id");
+                    else loadWeb();
                 })
                 .setNegativeButton("Отмена", null)
                 .show();

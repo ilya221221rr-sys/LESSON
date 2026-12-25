@@ -27,6 +27,8 @@ public class Sync {
     }
 
     public static synchronized Result run(Context c, int weeksBefore, int weeksAfter, boolean forceCtx) {
+        // Временный режим: вход через сайт dnevnik.ru (cookie), пока нет своего client_id для API
+        if (WebSync.isWeb(c)) return WebSync.run(c, weeksBefore, weeksAfter, forceCtx);
         Result res = new Result();
         String token = Store.token(c);
         if (token.isEmpty()) {
@@ -200,6 +202,10 @@ public class Sync {
     }
 
     public static void applyPerson(Context c, JSONObject ctx, JSONObject person, String token) throws Exception {
+        if (WebSync.isWeb(c)) {
+            WebSync.applyPerson(c, person);
+            return;
+        }
         String pid = person.optString("id");
         JSONArray gArr = person.optJSONArray("groups");
         List<String> groups = new ArrayList<>();

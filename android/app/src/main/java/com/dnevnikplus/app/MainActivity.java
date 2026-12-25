@@ -716,6 +716,7 @@ public class MainActivity extends Activity {
         StringBuilder info = new StringBuilder();
         if (!cls.isEmpty()) info.append("Класс ").append(cls).append("\n");
         if (!school.isEmpty()) info.append(school).append("\n");
+        info.append(WebSync.isWeb(this) ? "Вход: через сайт dnevnik.ru (временно, без API)\n" : "Вход: через API Дневник.ру\n");
         info.append(statusText());
         TextView t = Ui.tv(this, info.toString(), 13, Ui.MUTED, false);
         t.setLineSpacing(0, 1.25f);
@@ -783,6 +784,7 @@ public class MainActivity extends Activity {
         content.addView(out);
 
         TextView hint = Ui.tv(this, "Данные с Дневник.ру и виджет обновляются сами каждые 10 минут, а также по кнопке ⟳ на нём. "
+                + "Пока у приложения нет своего client_id, данные берутся с сайта dnevnik.ru по обычному входу. "
                 + "Если сервер Дневник.ру недоступен — показываются последние сохранённые данные.", 12, Ui.MUTED, false);
         hint.setLineSpacing(0, 1.25f);
         hint.setPadding(Ui.dp(this, 4), Ui.dp(this, 6), Ui.dp(this, 4), 0);
