@@ -56,11 +56,17 @@ public final class WebSync {
 
     // ───────────────────────── cookie-сессия ─────────────────────────
 
+    static final String LOGIN_BASE = "https://login.dnevnik.ru";
+    private static final String COOKIES_LOGIN_KEY = "webCookiesLogin";
+    /** Синхронизации (приложение, виджет, фон) не должны идти одновременно — сессия одна. */
+    static final Object LOCK = new Object();
+
     /** Есть ли в WebView cookie авторизованной сессии Дневник.ру. */
     public static boolean hasSession() {
         try {
             String ck = CookieManager.getInstance().getCookie(BASE);
-            return ck != null && ck.contains(AUTH_COOKIE + "=");
+            return ck != null && ck.contains(AUTH_COOKIE + "=") && !ck.contains(AUTH_COOKIE + "=;")
+                    && !ck.trim().endsWith(AUTH_COOKIE + "=");
         } catch (Throwable t) {
             return false;
         }
@@ -68,10 +74,25 @@ public final class WebSync {
 
     /** Переключает приложение в режим «вход через сайт» и сохраняет копию cookie. */
     public static void startSession(Context c) {
-        saveCookies(c, cookieJar(c));
+        snapshotCookies(c);
         Store.setToken(c, MARKER);
         Store.put(c, "personId", "");
         Store.put(c, "gids", "");
+        Store.putLong(c, "webLoginAt", System.currentTimeMillis());
+    }
+
+    /** User-Agent как у WebView, в котором выполнен вход (сайт может привязывать к нему сессию). */
+    static String ua(Context c) {
+        String u = Store.get(c, "webUA");
+        if (!u.isEmpty()) return u;
+        try {
+            u = android.webkit.WebSettings.getDefaultUserAgent(c);
+        } catch (Throwable t) {
+            u = UA;
+        }
+        if (u == null || u.isEmpty()) u = UA;
+        Store.put(c, "webUA", u);
+        return u;
     }
 
     private static Map<String, String> parseCookies(String s) {
@@ -80,7 +101,9 @@ public final class WebSync {
         for (String part : s.split(";")) {
             int eq = part.indexOf('=');
             if (eq <= 0) continue;
-            m.put(part.substring(0, eq).trim(), part.substring(eq + 1).trim());
+            String v = part.substring(eq + 1).trim();
+            if (v.isEmpty()) continue;
+            m.put(part.substring(0, eq).trim(), v);
         }
         return m;
     }
@@ -94,40 +117,84 @@ public final class WebSync {
         return sb.toString();
     }
 
-    /** Cookie из WebView, дополненные сохранённой копией (на случай, если WebView их потерял). */
-    private static Map<String, String> cookieJar(Context c) {
-        Map<String, String> jar = parseCookies(Store.get(c, COOKIES_KEY));
+    private static boolean isLoginHost(String url) {
         try {
-            jar.putAll(parseCookies(CookieManager.getInstance().getCookie(BASE)));
+            String h = new URL(url).getHost().toLowerCase();
+            return h.startsWith("login.");
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * Cookie для конкретного адреса. Главное хранилище — CookieManager (он сам учитывает домены,
+     * пути и срок действия); копия в настройках нужна, только если WebView недоступен или всё потерял.
+     */
+    private static String cookiesFor(Context c, String url) {
+        String ck = null;
+        try {
+            ck = CookieManager.getInstance().getCookie(url);
         } catch (Throwable ignored) {
         }
-        return jar;
+        if (ck == null || ck.trim().isEmpty()) {
+            ck = joinCookies(parseCookies(Store.get(c, isLoginHost(url) ? COOKIES_LOGIN_KEY : COOKIES_KEY)));
+        }
+        return ck;
     }
 
-    private static void saveCookies(Context c, Map<String, String> jar) {
-        Store.put(c, COOKIES_KEY, joinCookies(jar));
+    /** Есть ли вообще чем авторизоваться. */
+    private static boolean haveCookies(Context c) {
+        return !cookiesFor(c, BASE).isEmpty() || !cookiesFor(c, LOGIN_BASE).isEmpty();
     }
 
-    private static void absorbSetCookies(Context c, HttpURLConnection con, Map<String, String> jar) {
+    /** Сохраняет копию cookie dnevnik.ru и login.dnevnik.ru (только живые значения). */
+    static void snapshotCookies(Context c) {
+        try {
+            CookieManager cm = CookieManager.getInstance();
+            String main = cm.getCookie(BASE);
+            String login = cm.getCookie(LOGIN_BASE);
+            if (main != null && main.contains(AUTH_COOKIE + "=")) Store.put(c, COOKIES_KEY, joinCookies(parseCookies(main)));
+            if (login != null && !login.trim().isEmpty()) Store.put(c, COOKIES_LOGIN_KEY, joinCookies(parseCookies(login)));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** Если WebView потерял cookie (очистка памяти, обновление WebView), возвращаем их из копии. */
+    static void restoreCookiesIfLost(Context c) {
+        try {
+            CookieManager cm = CookieManager.getInstance();
+            String main = cm.getCookie(BASE);
+            if (main != null && main.contains(AUTH_COOKIE + "=")) return;
+            boolean any = false;
+            for (Map.Entry<String, String> e : parseCookies(Store.get(c, COOKIES_KEY)).entrySet()) {
+                cm.setCookie(BASE, e.getKey() + "=" + e.getValue() + "; Domain=.dnevnik.ru; Path=/; Max-Age=1209600; Secure");
+                any = true;
+            }
+            for (Map.Entry<String, String> e : parseCookies(Store.get(c, COOKIES_LOGIN_KEY)).entrySet()) {
+                cm.setCookie(LOGIN_BASE, e.getKey() + "=" + e.getValue() + "; Path=/; Max-Age=1209600; Secure");
+                any = true;
+            }
+            if (any) cm.flush();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** Set-Cookie ответа — в CookieManager для того адреса, который их прислал (с учётом удаления). */
+    private static void absorbSetCookies(Context c, String url, HttpURLConnection con) {
         Map<String, List<String>> h = con.getHeaderFields();
         if (h == null) return;
         boolean changed = false;
         for (Map.Entry<String, List<String>> e : h.entrySet()) {
             if (e.getKey() == null || !"set-cookie".equalsIgnoreCase(e.getKey())) continue;
             for (String sc : e.getValue()) {
-                String nv = sc.split(";", 2)[0];
-                int eq = nv.indexOf('=');
-                if (eq <= 0) continue;
-                jar.put(nv.substring(0, eq).trim(), nv.substring(eq + 1).trim());
-                changed = true;
                 try {
-                    CookieManager.getInstance().setCookie(BASE, sc);
+                    CookieManager.getInstance().setCookie(url, sc);
+                    changed = true;
                 } catch (Throwable ignored) {
                 }
             }
         }
         if (changed) {
-            saveCookies(c, jar);
             try {
                 CookieManager.getInstance().flush();
             } catch (Throwable ignored) {
@@ -159,37 +226,59 @@ public final class WebSync {
         throw last != null ? last : new IOException("Нет ответа от dnevnik.ru");
     }
 
+    /**
+     * Один запрос с ручным следованием перенаправлениям. Если сайт отправил на login.dnevnik.ru,
+     * идём туда с cookie входа: обычно он сам молча продлевает сессию и возвращает на сайт.
+     * «Сессия истекла» — только когда в итоге показана форма входа или Госуслуги.
+     */
     private static String once(Context c, String startUrl, boolean json) throws Exception {
-        Map<String, String> jar = cookieJar(c);
-        if (jar.isEmpty()) throw new Api.AuthException("нет cookie входа на сайт");
+        if (!haveCookies(c)) throw new Api.AuthException("нет cookie входа на сайт");
         String url = startUrl;
-        for (int hop = 0; hop < 6; hop++) {
+        boolean viaLogin = false, reRequested = false;
+        for (int hop = 0; hop < 14; hop++) {
             HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
             try {
                 con.setInstanceFollowRedirects(false);
                 con.setConnectTimeout(12000);
                 con.setReadTimeout(30000);
-                con.setRequestProperty("Cookie", joinCookies(jar));
-                con.setRequestProperty("User-Agent", UA);
+                String ck = cookiesFor(c, url);
+                if (!ck.isEmpty()) con.setRequestProperty("Cookie", ck);
+                con.setRequestProperty("User-Agent", ua(c));
                 con.setRequestProperty("Accept-Language", "ru-RU,ru;q=0.9");
-                con.setRequestProperty("Referer", BASE + "/");
-                con.setRequestProperty("Accept", json ? "application/json, text/plain, */*"
+                con.setRequestProperty("Referer", BASE + "/userfeed");
+                boolean wantJson = json && !viaLogin;
+                con.setRequestProperty("Accept", wantJson ? "application/json, text/plain, */*"
                         : "text/html,application/xhtml+xml,*/*;q=0.8");
+                if (wantJson) con.setRequestProperty("X-Requested-With", "XMLHttpRequest");
                 int code = con.getResponseCode();
-                absorbSetCookies(c, con, jar);
+                absorbSetCookies(c, url, con);
                 if (code >= 300 && code < 400) {
                     String loc = con.getHeaderField("Location");
                     if (loc == null) throw new Api.HttpException(code, "HTTP " + code + " без адреса");
                     URL next = new URL(new URL(url), loc);
                     String host = next.getHost().toLowerCase();
-                    if (host.startsWith("login.") || next.getPath().toLowerCase().contains("/login")
-                            || host.contains("esia") || host.contains("gosuslugi")) {
-                        throw new Api.AuthException("сессия на сайте истекла");
+                    if (host.contains("esia") || host.contains("gosuslugi")) {
+                        throw new Api.AuthException("сайт просит войти через Госуслуги");
                     }
+                    if (host.startsWith("login.") || next.getPath().toLowerCase().contains("/login")) viaLogin = true;
                     url = next.toString();
                     continue;
                 }
                 String body = read(code >= 400 ? con.getErrorStream() : con.getInputStream());
+                if (viaLogin) {
+                    // Прошли через login.dnevnik.ru
+                    if (isLoginHost(url) || body.toLowerCase().contains("type=\"password\"")) {
+                        throw new Api.AuthException("сессия истекла, нужен повторный вход");
+                    }
+                    if (!reRequested) {
+                        // Сессия продлена — повторяем исходный запрос
+                        reRequested = true;
+                        viaLogin = false;
+                        url = startUrl;
+                        Store.putLong(c, "webRenewedAt", System.currentTimeMillis());
+                        continue;
+                    }
+                }
                 if (code == 401 || code == 403) throw new Api.AuthException("HTTP " + code);
                 if (code < 200 || code >= 300) throw new Api.HttpException(code, "HTTP " + code + " " + cut(body));
                 if (json) {
@@ -205,6 +294,89 @@ public final class WebSync {
             }
         }
         throw new IOException("Слишком много перенаправлений");
+    }
+
+    /** Тихое продление сессии без WebView: открываем страницу входа с cookie — она вернёт на сайт. */
+    static boolean renewQuietly(Context c) {
+        try {
+            String body = once(c, LOGIN_URL, false);
+            boolean ok = body != null && !body.toLowerCase().contains("type=\"password\"");
+            if (ok) snapshotCookies(c);
+            return ok;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * Продление сессии в невидимом WebView (выполняет JS и авто-формы страницы входа, как браузер).
+     * done(true) — сессия снова живая.
+     */
+    public static void renewInWebView(android.app.Activity a, java.util.function.Consumer<Boolean> done) {
+        final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+        final boolean[] fin = {false};
+        final android.webkit.WebView w;
+        try {
+            w = new android.webkit.WebView(a);
+        } catch (Throwable t) {
+            done.accept(false);
+            return;
+        }
+        final java.util.function.Consumer<Boolean> finish = ok -> {
+            if (fin[0]) return;
+            fin[0] = true;
+            try {
+                CookieManager.getInstance().flush();
+            } catch (Throwable ignored) {
+            }
+            if (ok) {
+                snapshotCookies(a);
+                Store.putLong(a, "webRenewedAt", System.currentTimeMillis());
+            }
+            try {
+                w.stopLoading();
+                w.destroy();
+            } catch (Throwable ignored) {
+            }
+            done.accept(ok);
+        };
+        try {
+            CookieManager cm = CookieManager.getInstance();
+            cm.setAcceptCookie(true);
+            cm.setAcceptThirdPartyCookies(w, true);
+            android.webkit.WebSettings st = w.getSettings();
+            st.setJavaScriptEnabled(true);
+            st.setDomStorageEnabled(true);
+            String saved = Store.get(a, "webUA");
+            if (!saved.isEmpty()) st.setUserAgentString(saved);
+            w.setWebViewClient(new android.webkit.WebViewClient() {
+                @Override
+                public void onPageFinished(android.webkit.WebView view, String url) {
+                    if (fin[0] || url == null) return;
+                    String host = android.net.Uri.parse(url).getHost();
+                    if (host == null) return;
+                    host = host.toLowerCase();
+                    if (host.contains("esia") || host.contains("gosuslugi")) {
+                        finish.accept(false);
+                        return;
+                    }
+                    if (host.endsWith("dnevnik.ru") && !host.startsWith("login.")) {
+                        h.postDelayed(() -> finish.accept(hasSession()), 700);
+                        return;
+                    }
+                    // На странице входа: если это обычная форма с паролем — тихо не получится
+                    view.evaluateJavascript("(function(){return document.querySelector('input[type=password]')?'form':'';})()",
+                            r -> {
+                                if (r != null && r.contains("form")) h.postDelayed(() -> finish.accept(false), 2500);
+                            });
+                }
+            });
+            w.loadUrl(LOGIN_URL);
+        } catch (Throwable t) {
+            finish.accept(false);
+            return;
+        }
+        h.postDelayed(() -> finish.accept(false), 25000);
     }
 
     private static String read(InputStream in) throws IOException {
@@ -234,6 +406,19 @@ public final class WebSync {
     // ───────────────────────── синхронизация ─────────────────────────
 
     public static Sync.Result run(Context c, int weeksBefore, int weeksAfter, boolean forceCtx) {
+        synchronized (LOCK) {
+            restoreCookiesIfLost(c);
+            Sync.Result r = runOnce(c, weeksBefore, weeksAfter, forceCtx);
+            if (r.auth && renewQuietly(c)) {
+                Store.setAuthFailed(c, false);
+                r = runOnce(c, weeksBefore, weeksAfter, forceCtx);
+            }
+            if (r.ok) snapshotCookies(c);
+            return r;
+        }
+    }
+
+    private static Sync.Result runOnce(Context c, int weeksBefore, int weeksAfter, boolean forceCtx) {
         Sync.Result res = new Sync.Result();
         StringBuilder errs = new StringBuilder();
         int success = 0;
@@ -709,8 +894,6 @@ public final class WebSync {
             urls.add(BASE + "/api/v2/persons/" + person + "/groups/" + group + "/schedules?startDate=" + isoS
                     + "&endDate=" + isoE);
             urls.add(BASE + "/api/v2/edu-groups/" + group + "/lessons/" + monday + "/" + monday.plusDays(6));
-            urls.add("https://api.dnevnik.ru/v2/persons/" + person + "/groups/" + group + "/schedules?startDate=" + isoS
-                    + "&endDate=" + isoE);
         }
         urls.add(BASE + "/api/v2/users/me/school/" + school + "/homeworks?startDate=" + isoS + "&endDate=" + isoE);
         urls.add(BASE + "/api/v2/schools/" + school + "/teachers");

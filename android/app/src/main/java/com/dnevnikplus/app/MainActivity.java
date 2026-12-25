@@ -51,6 +51,7 @@ public class MainActivity extends Activity {
     private LocalDate selected = LocalDate.now();
     private boolean syncing = false;
     private boolean autoLoginTried = false;
+    private boolean silentRenewTried = false;
     private int selectedQuarter = currentQuarter();
 
     private LinearLayout content;
@@ -93,6 +94,7 @@ public class MainActivity extends Activity {
         super.onActivityResult(req, res, d);
         if (req == REQ_LOGIN && res == RESULT_OK) {
             autoLoginTried = false;
+            silentRenewTried = false;
             selected = LocalDate.now();
             sync(true);
         }
@@ -205,10 +207,28 @@ public class MainActivity extends Activity {
             ui.post(() -> {
                 syncing = false;
                 refreshBtn.setAlpha(1f);
+                if (r.ok) silentRenewTried = false;
                 data = Data.load(this);
                 ScheduleWidget.updateAll(this);
                 render();
-                if (r.auth && !autoLoginTried) {
+                if (r.auth && WebSync.isWeb(this) && !silentRenewTried) {
+                    // Сначала пробуем продлить сессию незаметно (как это делает браузер)
+                    silentRenewTried = true;
+                    statusView.setText("Продлеваю вход на сайт…");
+                    WebSync.renewInWebView(this, ok -> {
+                        if (ok) {
+                            Store.setAuthFailed(this, false);
+                            sync(true);
+                        } else if (!autoLoginTried) {
+                            autoLoginTried = true;
+                            render();
+                            Toast.makeText(this, "Сессия Дневник.ру истекла — войдите заново", Toast.LENGTH_LONG).show();
+                            startActivityForResult(new Intent(this, LoginActivity.class), REQ_LOGIN);
+                        } else {
+                            render();
+                        }
+                    });
+                } else if (r.auth && !autoLoginTried) {
                     autoLoginTried = true;
                     Toast.makeText(this, "Сессия истекла — войдите заново", Toast.LENGTH_LONG).show();
                     startActivityForResult(new Intent(this, LoginActivity.class), REQ_LOGIN);
@@ -1068,6 +1088,21 @@ public class MainActivity extends Activity {
         sb.append("Синхр.: ").append(statusText()).append("\n");
         String err = Store.get(this, "lastError");
         if (!err.isEmpty()) sb.append("Ошибки: ").append(err).append("\n");
+        long now = System.currentTimeMillis();
+        long li = Store.getLong(this, "webLoginAt"), rn = Store.getLong(this, "webRenewedAt");
+        sb.append("Вход: ").append(li == 0 ? "—" : ((now - li) / 60000) + " мин назад")
+                .append(", продление: ").append(rn == 0 ? "не было" : ((now - rn) / 60000) + " мин назад").append("\n");
+        String ck = "";
+        try {
+            ck = android.webkit.CookieManager.getInstance().getCookie(WebSync.BASE);
+        } catch (Throwable ignored) {
+        }
+        StringBuilder names = new StringBuilder();
+        if (ck != null) for (String part : ck.split(";")) {
+            int eq = part.indexOf('=');
+            if (eq > 0) names.append(part.substring(0, eq).trim()).append(eq == part.length() - 1 ? "(пусто)" : "").append(' ');
+        }
+        sb.append("Cookie: ").append(names.toString().trim()).append("\n");
         int withTeacher = 0, total = 0, cancelled = 0;
         for (List<Data.Lesson> l : data.byDate.values()) {
             for (Data.Lesson ls : l) {

@@ -181,6 +181,12 @@ public class LoginActivity extends Activity {
         }
         if (host == null) return;
         host = host.toLowerCase();
+        if (pageLoaded && host.startsWith("login.")) {
+            // Отмечаем «Запомнить меня», чтобы сайт дольше не просил входить заново
+            view.evaluateJavascript("(function(){var n=0;document.querySelectorAll('input[type=checkbox]').forEach(function(c){"
+                    + "var t=((c.closest('label')||c.parentElement||{}).textContent||'')+' '+(c.name||'')+' '+(c.id||'');"
+                    + "if(/запомн|remember/i.test(t)&&!c.checked){c.click();n++;}});return n;})()", null);
+        }
         if (!host.endsWith("dnevnik.ru") || host.startsWith("login.")) return;
         if (WebSync.hasSession()) {
             finishWeb();
@@ -201,6 +207,10 @@ public class LoginActivity extends Activity {
         done = true;
         try {
             CookieManager.getInstance().flush();
+        } catch (Exception ignored) {
+        }
+        try {
+            Store.put(this, "webUA", web.getSettings().getUserAgentString());
         } catch (Exception ignored) {
         }
         WebSync.startSession(this);
