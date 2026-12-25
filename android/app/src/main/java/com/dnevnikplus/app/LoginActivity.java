@@ -31,6 +31,7 @@ public class LoginActivity extends Activity {
     private ProgressBar bar;
     private TextView status;
     private boolean done = false;
+    private int loginVariant = 0;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -102,6 +103,18 @@ public class LoginActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 if (check(url)) return;
+                if (url != null && url.contains("error=") && url.contains("scope")) {
+                    tryNextScopes();
+                    return;
+                }
+                // Страница ошибки «запросило неразрешенные права» — пробуем меньший набор прав
+                if (url != null && url.contains("login.dnevnik.ru")) {
+                    view.evaluateJavascript("(function(){var t=(document.body&&document.body.innerText||'').toLowerCase();"
+                            + "return (t.indexOf('неразрешенн')>=0||t.indexOf('неразрешённ')>=0||t.indexOf('invalid_scope')>=0)"
+                            + "?'bad_scope':'ok';})()", r -> {
+                        if (r != null && r.contains("bad_scope")) tryNextScopes();
+                    });
+                }
                 // Если сессия уже есть, но нужно подтвердить доступ — нажимаем "Разрешить" сами
                 if (url != null && url.contains("login.dnevnik.ru/oauth2")) {
                     view.evaluateJavascript("(function(){if(document.querySelector('input[type=password]'))return 'login';"
@@ -113,6 +126,18 @@ public class LoginActivity extends Activity {
             }
         });
         web.loadUrl(Api.LOGIN_URL);
+    }
+
+    /** Перезагружает вход со следующим (более узким) набором прав, если сервер отклонил текущий. */
+    private void tryNextScopes() {
+        if (done) return;
+        if (loginVariant + 1 >= Api.LOGIN_URL_FALLBACKS.length) {
+            status.setText("Дневник.ру отклонил запрос прав. Войдите на сайте и нажмите «Вставить токен».");
+            return;
+        }
+        loginVariant++;
+        status.setText("Повторяем вход с другим набором прав…");
+        web.loadUrl(Api.LOGIN_URL_FALLBACKS[loginVariant]);
     }
 
     private boolean check(String url) {

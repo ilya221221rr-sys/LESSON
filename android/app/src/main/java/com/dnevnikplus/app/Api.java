@@ -19,9 +19,19 @@ import java.util.regex.Pattern;
  */
 public class Api {
     public static final String BASE = "https://api.dnevnik.ru/v2/";
-    public static final String LOGIN_URL =
-            "https://login.dnevnik.ru/oauth2?response_type=token&client_id=b8006d75-70a9-4291-885c-13d8511bb2ae"
-                    + "&scope=CommonInfo,FriendsAndRelatives,EducationalInfo";
+    private static final String OAUTH =
+            "https://login.dnevnik.ru/oauth2?response_type=token&client_id=b8006d75-70a9-4291-885c-13d8511bb2ae&scope=";
+    /**
+     * Этому client_id Дневник.ру разрешает только CommonInfo и EducationalInfo.
+     * Если запросить больше (например FriendsAndRelatives), сервер отвечает
+     * «приложение запросило неразрешенные для него права».
+     */
+    public static final String LOGIN_URL = OAUTH + "CommonInfo,EducationalInfo";
+    /** Запасные варианты, если сервер снова урежет права: от полного набора к минимальному. */
+    public static final String[] LOGIN_URL_FALLBACKS = {
+            LOGIN_URL,
+            OAUTH + "CommonInfo",
+    };
 
     public static class AuthException extends Exception {
         public AuthException(String m) {
