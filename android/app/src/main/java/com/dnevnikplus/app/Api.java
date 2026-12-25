@@ -42,6 +42,34 @@ public class Api {
     };
     public static final String LOGIN_URL = LOGIN_URLS[0];
 
+    /** Ключи настроек собственного (зарегистрированного у Дневник.ру) приложения. */
+    public static final String OWN_CID = "ownClientId";
+    public static final String OWN_SCOPE = "ownScope";
+    public static final String OWN_REDIRECT = "ownRedirectUri";
+
+    /**
+     * Варианты входа с учётом собственного client_id: если он задан в приложении,
+     * он идёт первым (и единственным — чужие client_id тогда не нужны).
+     */
+    public static String[] loginUrls(android.content.Context c) {
+        String cid = Store.get(c, OWN_CID).trim();
+        if (cid.isEmpty()) return LOGIN_URLS;
+        String scope = Store.get(c, OWN_SCOPE).trim();
+        if (scope.isEmpty()) scope = "CommonInfo,EducationalInfo";
+        String url = OAUTH + enc(cid) + "&scope=" + enc(scope).replace("%2C", ",");
+        String redirect = Store.get(c, OWN_REDIRECT).trim();
+        if (!redirect.isEmpty()) url += "&redirect_uri=" + enc(redirect);
+        return new String[]{url};
+    }
+
+    private static String enc(String s) {
+        try {
+            return URLEncoder.encode(s, "UTF-8");
+        } catch (Exception e) {
+            return s;
+        }
+    }
+
     public static class AuthException extends Exception {
         public AuthException(String m) {
             super(m);

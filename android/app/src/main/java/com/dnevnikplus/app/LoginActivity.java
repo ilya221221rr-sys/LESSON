@@ -34,6 +34,7 @@ public class LoginActivity extends Activity {
     private int loginVariant = 0;
     private int triedVariants = 0;
     private static final String VARIANT_KEY = "loginVariant";
+    private String[] urls;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -52,7 +53,12 @@ public class LoginActivity extends Activity {
         TextView paste = Ui.chip(this, "Вставить токен", Ui.CARD2, Ui.TEXT);
         paste.setOnClickListener(v -> askToken());
         TextView other = Ui.chip(this, "Другой вариант", Ui.CARD2, Ui.TEXT);
-        other.setOnClickListener(v -> loadVariant(loginVariant + 1, "Пробуем другой вариант входа"));
+        other.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("Вариант входа")
+                .setItems(new CharSequence[]{"Следующий вариант", "Свой client_id…"}, (d, w) -> {
+                    if (w == 0) loadVariant(loginVariant + 1, "Пробуем другой вариант входа");
+                    else askOwnClient();
+                }).show());
         top.addView(other);
         top.addView(paste);
         root.addView(top);
@@ -133,23 +139,25 @@ public class LoginActivity extends Activity {
                 }
             }
         });
+        urls = Api.loginUrls(this);
         int saved = (int) Store.getLong(this, VARIANT_KEY);
-        loginVariant = (saved >= 0 && saved < Api.LOGIN_URLS.length) ? saved : 0;
-        web.loadUrl(Api.LOGIN_URLS[loginVariant]);
+        loginVariant = (saved >= 0 && saved < urls.length) ? saved : 0;
+        if (urls.length == 1) status.setText("Вход через ваше приложение (свой client_id)");
+        web.loadUrl(urls[loginVariant]);
     }
 
     private void loadVariant(int idx, String msg) {
         if (done) return;
-        loginVariant = ((idx % Api.LOGIN_URLS.length) + Api.LOGIN_URLS.length) % Api.LOGIN_URLS.length;
-        status.setText(msg + " (" + (loginVariant + 1) + " из " + Api.LOGIN_URLS.length + ")…");
-        web.loadUrl(Api.LOGIN_URLS[loginVariant]);
+        loginVariant = ((idx % urls.length) + urls.length) % urls.length;
+        status.setText(msg + " (" + (loginVariant + 1) + " из " + urls.length + ")…");
+        web.loadUrl(urls[loginVariant]);
     }
 
     /** Сервер отклонил текущий client_id/набор прав — пробуем следующий вариант. */
     private void tryNextScopes() {
         if (done) return;
         triedVariants++;
-        if (triedVariants >= Api.LOGIN_URLS.length) {
+        if (triedVariants >= urls.length) {
             status.setText("Дневник.ру отклонил все варианты входа. Войдите на сайте и нажмите «Вставить токен».");
             return;
         }
@@ -179,6 +187,43 @@ public class LoginActivity extends Activity {
         setResult(RESULT_OK);
         Toast.makeText(this, "Вход выполнен ✓", Toast.LENGTH_SHORT).show();
         finish();
+    }
+
+    /** Ввод client_id, выданного Дневник.ру после регистрации своего приложения. */
+    private void askOwnClient() {
+        LinearLayout box = Ui.vbox(this);
+        int p = Ui.dp(this, 16);
+        box.setPadding(p, Ui.dp(this, 8), p, 0);
+        EditText cid = new EditText(this);
+        cid.setHint("client_id (выдаёт Дневник.ру)");
+        cid.setSingleLine(true);
+        cid.setText(Store.get(this, Api.OWN_CID));
+        EditText scope = new EditText(this);
+        scope.setHint("права, по умолчанию CommonInfo,EducationalInfo");
+        scope.setSingleLine(true);
+        scope.setText(Store.get(this, Api.OWN_SCOPE));
+        EditText redirect = new EditText(this);
+        redirect.setHint("redirect_uri, если указывали при регистрации");
+        redirect.setSingleLine(true);
+        redirect.setText(Store.get(this, Api.OWN_REDIRECT));
+        box.addView(cid);
+        box.addView(scope);
+        box.addView(redirect);
+        new AlertDialog.Builder(this)
+                .setTitle("Свой client_id")
+                .setMessage("Оставьте client_id пустым, чтобы вернуться к стандартным вариантам входа.")
+                .setView(box)
+                .setPositiveButton("Сохранить", (d, w) -> {
+                    Store.put(this, Api.OWN_CID, cid.getText().toString().trim());
+                    Store.put(this, Api.OWN_SCOPE, scope.getText().toString().trim());
+                    Store.put(this, Api.OWN_REDIRECT, redirect.getText().toString().trim());
+                    Store.putLong(this, VARIANT_KEY, 0);
+                    urls = Api.loginUrls(this);
+                    triedVariants = 0;
+                    loadVariant(0, urls.length == 1 ? "Вход через ваш client_id" : "Стандартный вход");
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
     }
 
     private void askToken() {
