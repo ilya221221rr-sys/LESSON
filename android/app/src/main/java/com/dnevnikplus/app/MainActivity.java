@@ -338,8 +338,10 @@ public class MainActivity extends Activity {
             n.setGravity(Gravity.CENTER);
             n.setPadding(0, Ui.dp(this, 3), 0, Ui.dp(this, 3));
             boolean has = !data.day(d).isEmpty();
-            TextView dot = Ui.tv(this, has ? "●" : " ", 7, d.equals(today) ? Ui.ORANGE : (sel ? Ui.TEXT : Ui.ACCENT2),
-                    false);
+            boolean alert = !data.dayNote(d).isEmpty();
+            for (Data.Lesson dl : data.day(d)) if (dl.cancelled) alert = true;
+            TextView dot = Ui.tv(this, has || alert ? (alert ? "✕" : "●") : " ", alert ? 9 : 7,
+                    alert ? Ui.RED : d.equals(today) ? Ui.ORANGE : (sel ? Ui.TEXT : Ui.ACCENT2), true);
             dot.setGravity(Gravity.CENTER);
             cell.addView(a);
             cell.addView(n);
@@ -367,6 +369,39 @@ public class MainActivity extends Activity {
         }
         content.addView(sectionTitle(sub));
 
+        // Карантин / каникулы / отменённые уроки — заметная плашка
+        String dayNote = data.dayNote(selected);
+        List<String> cancelledNames = new ArrayList<>();
+        String lessonNote = "";
+        for (Data.Lesson l : lessons) {
+            if (l.cancelled) cancelledNames.add(l.subject);
+            if (l.cancelled && !l.note.isEmpty() && lessonNote.isEmpty()) lessonNote = l.note;
+        }
+        if (!dayNote.isEmpty() || !cancelledNames.isEmpty()) {
+            LinearLayout alert = Ui.card(this);
+            alert.setBackground(Ui.gradient(this, Color.parseColor("#5A1E33"), Color.parseColor("#3A1A40"), 18));
+            String head;
+            String note = !dayNote.isEmpty() ? dayNote : lessonNote;
+            String nl = note.toLowerCase();
+            String icon = nl.contains("карантин") ? "🦠 " : nl.contains("каникул") ? "🏖 " : "⚠ ";
+            if (!cancelledNames.isEmpty() && cancelledNames.size() == lessons.size()) {
+                head = icon + (note.isEmpty() ? "Все уроки отменены" : note + " — все уроки отменены");
+            } else if (!cancelledNames.isEmpty()) {
+                head = icon + "Отменено: " + cancelledNames.size() + " " + ScheduleWidget.plural(cancelledNames.size())
+                        + (note.isEmpty() ? "" : " · " + note);
+            } else {
+                head = icon + note;
+            }
+            alert.addView(Ui.tv(this, head, 15, Ui.TEXT, true));
+            if (!cancelledNames.isEmpty() && cancelledNames.size() < lessons.size()) {
+                TextView t = Ui.tv(this, String.join(", ", cancelledNames), 12, Color.parseColor("#FFB4C0"), false);
+                t.setPadding(0, Ui.dp(this, 4), 0, 0);
+                alert.addView(t);
+            }
+            content.addView(alert);
+        }
+
+        if (lessons.isEmpty() && !dayNote.isEmpty()) return;
         if (lessons.isEmpty()) {
             content.addView(emptyView(data.byDate.isEmpty() ? "☁" : "🎉",
                     data.byDate.isEmpty() ? "Данных пока нет.\nНажмите ⟳ для синхронизации" : "В этот день уроков нет"));
@@ -392,9 +427,11 @@ public class MainActivity extends Activity {
         int col = Ui.subjectColor(l.subject);
         LinearLayout card = Ui.card(this);
         card.setPadding(Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14));
-        if (current) {
+        if (current && !l.cancelled) {
             card.setBackground(Ui.gradient(this, Color.parseColor("#3D2F96"), Color.parseColor("#1C5C93"), 20));
             card.setElevation(Ui.dp(this, 6));
+        } else if (l.cancelled) {
+            card.setBackground(Ui.stroked(this, Color.parseColor("#2A1A2E"), Ui.alpha(Ui.RED, 150), 20));
         }
         LinearLayout row = Ui.hbox(this);
         row.setGravity(Gravity.TOP);
@@ -467,7 +504,7 @@ public class MainActivity extends Activity {
         row.addView(marks);
         card.addView(row);
 
-        if (current && l.endMin > l.startMin) {
+        if (current && !l.cancelled && l.endMin > l.startMin) {
             LocalDateTime now = LocalDateTime.now();
             int nowMin = now.getHour() * 60 + now.getMinute();
             float prog = Math.max(0.03f, Math.min(1f, (nowMin - l.startMin) / (float) (l.endMin - l.startMin)));
@@ -488,11 +525,16 @@ public class MainActivity extends Activity {
             card.addView(left);
         }
 
-        if (current || l.cancelled || !l.works.isEmpty()) {
+        if (current || l.cancelled || !l.works.isEmpty() || !l.note.isEmpty()) {
             LinearLayout chips = Ui.hbox(this);
             chips.setPadding(0, Ui.dp(this, 10), 0, 0);
-            if (current) addChip(chips, "● Идёт сейчас", Ui.GREEN, Color.parseColor("#06260F"));
-            if (l.cancelled) addChip(chips, "Отменён", Ui.RED, Color.WHITE);
+            if (current && !l.cancelled) addChip(chips, "● Идёт сейчас", Ui.GREEN, Color.parseColor("#06260F"));
+            if (l.cancelled) addChip(chips, "✕ Урок отменён", Ui.RED, Color.WHITE);
+            if (!l.note.isEmpty()) {
+                boolean bad = l.note.toLowerCase().contains("карантин") || l.cancelled;
+                addChip(chips, (l.note.toLowerCase().contains("карантин") ? "🦠 " : "") + l.note,
+                        bad ? Ui.ORANGE : Ui.ACCENT2, Color.parseColor("#1A1000"));
+            }
             for (String w : l.works) addChip(chips, w, Ui.ORANGE, Color.parseColor("#2B1A00"));
             card.addView(chips);
         }
@@ -531,6 +573,8 @@ public class MainActivity extends Activity {
         if (!l.hours.isEmpty()) sb.append("Время: ").append(l.hours).append("\n");
         if (!l.room.isEmpty()) sb.append("Кабинет: ").append(l.room).append("\n");
         if (!l.teacher.isEmpty()) sb.append("Учитель: ").append(l.teacher).append("\n");
+        if (l.cancelled) sb.append("Урок отменён").append(l.note.isEmpty() ? "" : " (" + l.note + ")").append("\n");
+        else if (!l.note.isEmpty()) sb.append("Пометка: ").append(l.note).append("\n");
         if (!l.topic.isEmpty()) sb.append("Тема: ").append(l.topic).append("\n");
         for (Data.Hw h : l.hw) sb.append("\nДомашнее задание:\n").append(h.text).append("\n");
         for (Data.Mark m : l.marks) sb.append("\nОценка: ").append(m.value).append(" (").append(m.type).append(")");
@@ -979,6 +1023,10 @@ public class MainActivity extends Activity {
             }
         }
 
+        TextView report = bigButton("📋 Скопировать отчёт для разработчика", false);
+        report.setOnClickListener(v -> copyReport());
+        content.addView(report);
+
         TextView widget = bigButton("🧩 Добавить виджет на экран", false);
         widget.setOnClickListener(v -> addWidget());
         content.addView(widget);
@@ -1011,6 +1059,40 @@ public class MainActivity extends Activity {
         hint.setLineSpacing(0, 1.25f);
         hint.setPadding(Ui.dp(this, 4), Ui.dp(this, 6), Ui.dp(this, 4), 0);
         content.addView(hint);
+    }
+
+    /** Отчёт о структуре данных сайта (без имён и текстов) — чтобы разработчик мог поправить разбор. */
+    private void copyReport() {
+        StringBuilder sb = new StringBuilder("Дневник+ отчёт\n");
+        sb.append("Режим: ").append(WebSync.isWeb(this) ? "сайт" : "API").append("\n");
+        sb.append("Синхр.: ").append(statusText()).append("\n");
+        String err = Store.get(this, "lastError");
+        if (!err.isEmpty()) sb.append("Ошибки: ").append(err).append("\n");
+        int withTeacher = 0, total = 0, cancelled = 0;
+        for (List<Data.Lesson> l : data.byDate.values()) {
+            for (Data.Lesson ls : l) {
+                total++;
+                if (!ls.teacher.isEmpty()) withTeacher++;
+                if (ls.cancelled) cancelled++;
+            }
+        }
+        sb.append("Уроков: ").append(total).append(", с учителем: ").append(withTeacher).append(", отменено: ")
+                .append(cancelled).append(", пометок дня: ").append(data.dayNotes.size()).append("\n");
+        sb.append("\n[Урок] ").append(Store.get(this, "diagLessonSample")).append("\n");
+        sb.append("\n[День] ").append(Store.get(this, "diagDaySample")).append("\n");
+        sb.append("\n[Учителя] ").append(Store.get(this, "diagTeacherProbe")).append("\n");
+        sb.append("\n[Предмет] ").append(Store.get(this, "diagMarksKeys")).append("\n");
+        String text = sb.toString();
+        android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("Дневник+ отчёт", text));
+        dialog().setTitle("Отчёт скопирован")
+                .setMessage("Вставьте его в чат разработчику. Имён, оценок и текстов в нём нет — только названия полей.\n\n"
+                        + (text.length() > 1500 ? text.substring(0, 1500) + "…" : text))
+                .setPositiveButton("Поделиться", (d, w) -> {
+                    Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);
+                    startActivity(Intent.createChooser(i, "Отправить отчёт"));
+                })
+                .setNegativeButton("Закрыть", null).show();
     }
 
     private void pickChild(final JSONArray people) {

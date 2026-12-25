@@ -72,8 +72,40 @@ public final class NotificationHelper {
             if (oldHomework.contains(key) == false && prefs.getBoolean("notifications_initialized", false)) addedHomework.add(hw);
         }
 
+        // Отменённые уроки (карантин, болезнь учителя…) на сегодня и вперёд
+        Set<String> oldCancelled = new HashSet<>(prefs.getStringSet("known_cancelled", new HashSet<>()));
+        Set<String> currentCancelled = new HashSet<>();
+        List<Data.Lesson> addedCancelled = new ArrayList<>();
+        String todayIso = java.time.LocalDate.now().toString();
+        for (Map.Entry<String, List<Data.Lesson>> e : data.byDate.entrySet()) {
+            if (e.getKey().compareTo(todayIso) < 0) continue;
+            for (Data.Lesson lesson : e.getValue()) {
+                if (!lesson.cancelled) continue;
+                String key = lesson.date + "|" + lesson.num + "|" + lesson.subject;
+                currentCancelled.add(key);
+                if (!oldCancelled.contains(key) && prefs.getBoolean("notifications_initialized", false)) addedCancelled.add(lesson);
+            }
+        }
+        for (Map.Entry<String, String> e : data.dayNotes.entrySet()) {
+            if (e.getKey().compareTo(todayIso) < 0) continue;
+            String key = "day|" + e.getKey() + "|" + e.getValue();
+            currentCancelled.add(key);
+            if (!oldCancelled.contains(key) && prefs.getBoolean("notifications_initialized", false)) {
+                post(c, CHANNEL_UPDATES, 262000 + (key.hashCode() & 0x7fffffff) % 100000, e.getValue(),
+                        "На " + e.getKey() + " в дневнике отмечено: " + e.getValue());
+            }
+        }
+        for (int i = 0; i < Math.min(5, addedCancelled.size()); i++) {
+            Data.Lesson lesson = addedCancelled.get(i);
+            String key = lesson.date + "|" + lesson.num + "|" + lesson.subject;
+            String detail = lesson.subject + " · " + lesson.date + (lesson.num > 0 ? " · " + lesson.num + "-й урок" : "")
+                    + (lesson.note.isEmpty() ? "" : " · " + lesson.note);
+            post(c, CHANNEL_UPDATES, 362000 + (key.hashCode() & 0x7fffffff) % 100000, "Урок отменён", detail);
+        }
+
         prefs.edit().putStringSet("known_marks", currentMarks)
                 .putStringSet("known_homework", currentHomework)
+                .putStringSet("known_cancelled", currentCancelled)
                 .putBoolean("notifications_initialized", true).apply();
 
         // Avoid flooding the notification shade after a long offline period.

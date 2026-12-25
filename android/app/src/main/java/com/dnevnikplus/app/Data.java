@@ -32,7 +32,7 @@ public class Data {
     }
 
     public static class Lesson {
-        public String id = "", date = "", subject = "", hours = "", room = "", teacher = "", topic = "", status = "";
+        public String id = "", date = "", subject = "", hours = "", room = "", teacher = "", topic = "", status = "", note = "";
         public int num, startMin = -1, endMin = -1;
         public boolean cancelled;
         public List<Hw> hw = new ArrayList<>();
@@ -46,6 +46,13 @@ public class Data {
     /** Итог за текущий период по предметам (ключ — название предмета в нижнем регистре). */
     public Map<String, JSONObject> period = new HashMap<>();
     public String periodName = "";
+    /** Пометки на весь день (карантин, каникулы…), ключ — дата yyyy-MM-dd. */
+    public Map<String, String> dayNotes = new HashMap<>();
+
+    public String dayNote(LocalDate d) {
+        String n = dayNotes.get(d.toString());
+        return n == null ? "" : n;
+    }
 
     public JSONObject periodFor(String subject) {
         return subject == null ? null : period.get(subject.toLowerCase().trim());
@@ -104,6 +111,8 @@ public class Data {
                         for (int i = 0; i < days.length(); i++) {
                             JSONObject day = days.optJSONObject(i);
                             if (day == null) continue;
+                            String dn = day.optString("dayNote", "");
+                            if (pass == 0 && !dn.isEmpty() && !"null".equals(dn)) d.dayNotes.put(first10(day.optString("date", "")), dn);
                             absorb(day, first10(day.optString("date", "")), pass == 0, subj, wtypes, persons, works,
                                     hwIds, lessonSubj, rawLessons, rawLessonDates, rawMarks);
                         }
@@ -213,7 +222,10 @@ public class Data {
             ls.room = room.toString();
             if (!floor.isEmpty() && !ls.room.isEmpty()) ls.room += " (" + floor + " эт.)";
             ls.status = l.optString("status", "");
-            ls.cancelled = ls.status.toLowerCase().contains("cancel");
+            String stl = ls.status.toLowerCase();
+            ls.cancelled = stl.contains("cancel") || stl.contains("отмен");
+            ls.note = clean(l.optString("note", ""));
+            if (ls.note.equalsIgnoreCase("Карантин")) ls.cancelled = true;
 
             JSONArray tchs = l.optJSONArray("teachers");
             List<String> names = new ArrayList<>();

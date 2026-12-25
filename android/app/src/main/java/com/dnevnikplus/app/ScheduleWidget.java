@@ -131,7 +131,7 @@ public class ScheduleWidget extends AppWidgetProvider {
 
         if (shown == null) {
             v.setTextViewText(R.id.w_sub, "");
-            v.setTextViewText(R.id.w_empty, d.byDate.isEmpty()
+            v.setTextViewText(R.id.w_empty, !d.dayNote(today).isEmpty() ? "⚠ " + d.dayNote(today) : d.byDate.isEmpty()
                     ? "Данных пока нет. Нажмите ⟳ или откройте приложение"
                     : "В ближайшие дни уроков нет 🎉");
             v.setViewVisibility(R.id.w_empty, View.VISIBLE);
@@ -158,23 +158,30 @@ public class ScheduleWidget extends AppWidgetProvider {
                     }
                 }
             }
+            int nc = 0;
+            for (Data.Lesson ls : l) if (ls.cancelled) nc++;
+            String dn = d.dayNote(shown);
+            if (!dn.isEmpty()) sub = "⚠ " + dn + (nc > 0 ? " · отменено " + nc : "");
+            else if (nc == l.size()) sub = "⚠ Все уроки отменены";
+            else if (nc > 0) sub = "⚠ Отменено " + nc + " " + plural(nc) + " · " + sub;
             v.setTextViewText(R.id.w_sub, sub);
 
             int n = Math.min(l.size(), ROW.length);
             for (int i = 0; i < n; i++) {
                 Data.Lesson ls = l.get(i);
-                boolean cur = isToday && ls.startMin > 0 && nowMin >= ls.startMin && nowMin <= ls.endMin;
-                boolean past = isToday && ls.endMin > 0 && nowMin > ls.endMin;
+                boolean cur = !ls.cancelled && isToday && ls.startMin > 0 && nowMin >= ls.startMin && nowMin <= ls.endMin;
+                boolean past = ls.cancelled || isToday && ls.endMin > 0 && nowMin > ls.endMin;
                 v.setViewVisibility(ROW[i], View.VISIBLE);
                 v.setInt(ROW[i], "setBackgroundResource",
                         cur ? R.drawable.widget_row_now : past ? R.drawable.widget_row_past : R.drawable.widget_row_bg);
                 v.setInt(NUM[i], "setBackgroundResource",
                         cur ? R.drawable.widget_num_now : past ? R.drawable.widget_num_past : R.drawable.widget_num_bg);
                 v.setTextViewText(NUM[i], ls.num > 0 ? String.valueOf(ls.num) : String.valueOf(i + 1));
-                v.setTextViewText(SUB[i], (ls.cancelled ? "✕ " : "") + ls.subject);
-                v.setTextColor(SUB[i], past ? 0xFF9A9EC2 : 0xFFFFFFFF);
+                v.setTextViewText(SUB[i], ls.cancelled ? "✕ " + ls.subject + " — отменён" : ls.subject);
+                v.setTextColor(SUB[i], ls.cancelled ? 0xFFFF8A8A : past ? 0xFF9A9EC2 : 0xFFFFFFFF);
                 StringBuilder t = new StringBuilder();
-                if (!ls.room.isEmpty()) t.append("каб. ").append(ls.room);
+                if (!ls.note.isEmpty()) t.append(ls.note);
+                if (!ls.room.isEmpty()) t.append(t.length() > 0 ? " · " : "").append("каб. ").append(ls.room);
                 if (!ls.teacher.isEmpty()) t.append(t.length() > 0 ? " · " : "").append(ls.teacher);
                 for (Data.Mark mk : ls.marks) t.append("  ★").append(mk.value);
                 if (t.length() == 0 && !ls.topic.isEmpty()) t.append(ls.topic);
