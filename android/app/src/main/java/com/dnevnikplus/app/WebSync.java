@@ -263,7 +263,9 @@ public final class WebSync {
                 LocalDate from = m0.plusWeeks(offset);
                 try {
                     String body = diary(c, person, school, from, from.plusDays(6));
-                    Store.put(c, "w_" + from, convert(new JSONObject(body), true).toString());
+                    JSONObject raw = new JSONObject(body);
+                    if (offset == 0) rememberLessonKeys(c, raw);
+                    Store.put(c, "w_" + from, convert(raw, true).toString());
                     success++;
                 } catch (Api.AuthException e) {
                     throw e;
@@ -292,6 +294,13 @@ public final class WebSync {
             }
             if (marksErr != null) errs.append("Оценки: ").append(marksErr.getMessage()).append("\n");
 
+            // Итоговые оценки и средний балл по предметам за текущий период
+            try {
+                loadPeriodMarks(c, person, school);
+            } catch (Exception e) {
+                Store.put(c, "diagMarksKeys", "ошибка: " + e.getMessage());
+            }
+
             if (success > 0) {
                 Store.putLong(c, "lastSync", System.currentTimeMillis());
                 Store.setAuthFailed(c, false);
@@ -310,6 +319,21 @@ public final class WebSync {
             Store.put(c, "lastError", res.msg);
         }
         return res;
+    }
+
+    /** Запоминает названия полей первого урока — видно в «Ещё → Диагностика», если чего-то не хватает. */
+    private static void rememberLessonKeys(Context c, JSONObject raw) {
+        JSONArray days = raw.optJSONArray("days");
+        for (int i = 0; days != null && i < days.length(); i++) {
+            JSONObject d = days.optJSONObject(i);
+            JSONArray ls = d != null ? d.optJSONArray("lessons") : null;
+            for (int j = 0; ls != null && j < ls.length(); j++) {
+                JSONObject l = ls.optJSONObject(j);
+                if (l == null || l.optBoolean("isEmpty", false)) continue;
+                Store.put(c, "diagLessonKeys", keysOf(l));
+                return;
+            }
+        }
     }
 
     private static String diary(Context c, String person, String school, LocalDate from, LocalDate to)
@@ -496,6 +520,162 @@ public final class WebSync {
         return textOf(t);
     }
 
+    /** Имя человека из объекта/строки/массива в любом из известных форматов. */
+    static String nameFrom(Object v) {
+        if (v == null || JSONObject.NULL.equals(v)) return "";
+        if (v instanceof JSONArray) {
+            JSONArray a = (JSONArray) v;
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < a.length(); i++) {
+                String n = nameFrom(a.opt(i));
+                if (!n.isEmpty() && sb.indexOf(n) < 0) sb.append(sb.length() > 0 ? ", " : "").append(n);
+            }
+            return sb.toString();
+        }
+        if (v instanceof JSONObject) {
+            JSONObject o = (JSONObject) v;
+            JSONObject inner = o.optJSONObject("person");
+            if (inner == null) inner = o.optJSONObject("user");
+            if (inner != null) {
+                String n = nameFrom(inner);
+                if (!n.isEmpty()) return n;
+            }
+            String n = Sync.personName(o);
+            if (n.isEmpty()) n = textOf(o, "fio", "fullName", "displayName", "shortName", "name", "personName");
+            return n.matches("\\d*") ? "" : n.trim();
+        }
+        String s = String.valueOf(v).trim();
+        return s.isEmpty() || "null".equals(s) || s.matches("[\\d\\s,.-]*") ? "" : s;
+    }
+
+    /** Учитель(я) урока: любые поля, где в названии есть «teacher», включая вложенные group/subject. */
+    static java.util.List<String> findTeachers(JSONObject l) {
+        java.util.List<String> res = new java.util.ArrayList<>();
+        JSONObject[] scopes = {l, l.optJSONObject("group"), l.optJSONObject("subject"), l.optJSONObject("lessonInfo")};
+        for (JSONObject sc : scopes) {
+            if (sc == null) continue;
+            java.util.Iterator<String> it = sc.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                String lk = k.toLowerCase();
+                if (!lk.contains("teacher") && !lk.contains("учител")) continue;
+                if (lk.endsWith("id") || lk.endsWith("ids") || lk.contains("avatar") || lk.contains("count")) continue;
+                for (String part : nameFrom(sc.opt(k)).split(",\\s*")) {
+                    if (!part.isEmpty() && !res.contains(part)) res.add(part);
+                }
+            }
+            if (!res.isEmpty()) break;
+        }
+        return res;
+    }
+
+    /** Названия полей объекта (для диагностики нового формата сайта). */
+    static String keysOf(JSONObject o) {
+        StringBuilder sb = new StringBuilder();
+        java.util.Iterator<String> it = o.keys();
+        while (it.hasNext()) sb.append(sb.length() > 0 ? "," : "").append(it.next());
+        return sb.toString();
+    }
+
+    /** Итоговая оценка за период: поля вида finalMark/periodMark/totalMark/resultMark. */
+    static String findFinal(JSONObject s) {
+        String[] prefer = {"finalMark", "periodMark", "periodFinalMark", "finalMarkValue", "totalMark", "resultMark",
+                "final", "periodResult", "result"};
+        for (String k : prefer) {
+            String v = markText(s.opt(k));
+            if (looksLikeMark(v)) return v;
+        }
+        java.util.Iterator<String> it = s.keys();
+        while (it.hasNext()) {
+            String k = it.next();
+            String lk = k.toLowerCase();
+            if ((lk.contains("final") || lk.contains("period") || lk.contains("итог"))
+                    && !lk.contains("average") && !lk.contains("id") && !lk.contains("date")
+                    && !lk.contains("name") && !lk.contains("title") && !lk.contains("type")
+                    && !lk.contains("start") && !lk.contains("end") && !lk.contains("weight") && !lk.contains("count")) {
+                String v = markText(s.opt(k));
+                if (looksLikeMark(v)) return v;
+            }
+        }
+        return "";
+    }
+
+    private static boolean looksLikeMark(String v) {
+        if (v == null || v.isEmpty()) return false;
+        String t = v.trim().toLowerCase();
+        return t.matches("[1-5][+-]?") || t.startsWith("зач") || t.startsWith("незач") || t.equals("н/а") || t.startsWith("осв")
+                || t.startsWith("неосв");
+    }
+
+    private static String markText(Object v) {
+        if (v == null || JSONObject.NULL.equals(v)) return "";
+        if (v instanceof JSONArray) {
+            JSONArray a = (JSONArray) v;
+            return a.length() > 0 ? markText(a.opt(a.length() - 1)) : "";
+        }
+        if (v instanceof JSONObject) {
+            JSONObject o = (JSONObject) v;
+            String t = textOf(o, "value", "textValue", "mark", "markValue");
+            if (t.isEmpty() && o.optJSONArray("marks") != null) return markText(o.optJSONArray("marks"));
+            return t.length() <= 6 ? t : "";
+        }
+        if (v instanceof Boolean) return "";
+        String t = String.valueOf(v).trim();
+        return t.length() <= 6 && !"null".equals(t) ? t : "";
+    }
+
+    private static double numOf(Object v) {
+        if (v instanceof JSONObject) v = ((JSONObject) v).opt("value");
+        if (v == null || JSONObject.NULL.equals(v)) return 0;
+        try {
+            return Double.parseDouble(String.valueOf(v).replace(',', '.'));
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    /** Оценки по предметам за текущий период со страницы оценок сайта: итог, средний, учитель. */
+    static void loadPeriodMarks(Context c, String person, String school) throws Exception {
+        String body = get(c, BASE + "/api/v2/marks/school/" + school + "/person/" + person, true);
+        Object root = new JSONTokener(body.trim()).nextValue();
+        JSONArray subs = root instanceof JSONArray ? (JSONArray) root
+                : ((JSONObject) root).optJSONArray("subjects");
+        if (subs == null && root instanceof JSONObject) subs = ((JSONObject) root).optJSONArray("items");
+        if (subs == null) throw new Exception("нет списка предметов");
+        JSONObject out = new JSONObject();
+        JSONObject teachersBySubject = new JSONObject();
+        String sampleKeys = "";
+        for (int i = 0; i < subs.length(); i++) {
+            JSONObject s = subs.optJSONObject(i);
+            if (s == null) continue;
+            if (sampleKeys.isEmpty()) sampleKeys = keysOf(s);
+            String name = textOf(s, "name", "subjectName", "title");
+            if (name.isEmpty()) name = textOf(s.opt("subject"), "name", "title");
+            if (name.isEmpty()) continue;
+            JSONObject o = new JSONObject();
+            o.put("final", findFinal(s));
+            double avg = numOf(s.opt("average"));
+            if (avg == 0) avg = numOf(s.opt("averageMark"));
+            if (avg == 0) avg = numOf(s.opt("avg"));
+            o.put("avg", avg);
+            java.util.List<String> t = findTeachers(s);
+            if (!t.isEmpty()) {
+                o.put("teacher", String.join(", ", t));
+                teachersBySubject.put(name.toLowerCase().trim(), String.join(", ", t));
+            }
+            out.put(name.toLowerCase().trim(), o);
+        }
+        if (root instanceof JSONObject) {
+            JSONObject r = (JSONObject) root;
+            Object period = r.opt("period");
+            if (period == null) period = r.opt("reportingPeriod");
+            out.put("_period", textOf(period, "name", "title"));
+        }
+        Store.put(c, "periodMarks", out.toString());
+        if (teachersBySubject.length() > 0) Store.put(c, "subjectTeachers", teachersBySubject.toString());
+        Store.put(c, "diagMarksKeys", sampleKeys);
+    }
+
     /** {days:[{date, lessons:[…]}]} сайта → {days:[{date, lessons, subjects, teachers, homeworks, marks, workTypes}]}. */
     static JSONObject convert(JSONObject src, boolean withHomework) throws Exception {
         JSONArray outDays = new JSONArray();
@@ -545,23 +725,11 @@ public final class WebSync {
                 out.put("status", cancelled ? "Cancelled" : l.optString("status", ""));
 
                 JSONArray tIds = new JSONArray();
-                Object tObj = l.opt("teacher");
-                JSONArray tArr = l.optJSONArray("teachers");
-                if (tArr == null && tObj != null && !JSONObject.NULL.equals(tObj)) tArr = new JSONArray().put(tObj);
-                for (int k = 0; tArr != null && k < tArr.length(); k++) {
-                    String nm = teacherName(tArr.opt(k));
-                    if (nm.isEmpty()) continue;
+                for (String nm : findTeachers(l)) {
                     String tid = "t:" + nm;
                     tIds.put(tid);
                     if (seenT.put(tid, true) == null) {
                         teachers.put(new JSONObject().put("person", new JSONObject().put("id", tid).put("shortName", nm)));
-                    }
-                }
-                if (tIds.length() == 0 && !l.optString("teacherName", "").isEmpty()) {
-                    String nm = l.optString("teacherName");
-                    tIds.put("t:" + nm);
-                    if (seenT.put("t:" + nm, true) == null) {
-                        teachers.put(new JSONObject().put("person", new JSONObject().put("id", "t:" + nm).put("shortName", nm)));
                     }
                 }
                 out.put("teachers", tIds);

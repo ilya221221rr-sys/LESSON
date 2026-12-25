@@ -14,18 +14,45 @@ import android.widget.TextView;
 
 /** Небольшие помощники для построения красивого интерфейса кодом. */
 public class Ui {
-    public static final int BG1 = Color.parseColor("#14152E");
-    public static final int BG2 = Color.parseColor("#0A0B18");
-    public static final int CARD = Color.parseColor("#1D1F40");
-    public static final int CARD2 = Color.parseColor("#262957");
+    public static final int BG1 = Color.parseColor("#161735");
+    public static final int BG2 = Color.parseColor("#090A17");
+    public static final int CARD = Color.parseColor("#1C1E3D");
+    public static final int CARD2 = Color.parseColor("#272A55");
+    public static final int STROKE = Color.parseColor("#2C2F5C");
     public static final int ACCENT = Color.parseColor("#7C5CFF");
     public static final int ACCENT2 = Color.parseColor("#3EC6FF");
+    public static final int PINK = Color.parseColor("#FF6FB5");
     public static final int TEXT = Color.parseColor("#FFFFFF");
-    public static final int MUTED = Color.parseColor("#A9ADCB");
+    public static final int SOFT = Color.parseColor("#D3D6F0");
+    public static final int MUTED = Color.parseColor("#9A9EC2");
     public static final int GREEN = Color.parseColor("#2ECC71");
     public static final int LIME = Color.parseColor("#9BDB3C");
     public static final int ORANGE = Color.parseColor("#FFA726");
     public static final int RED = Color.parseColor("#FF5252");
+
+    /** Палитра для предметов: у каждого предмета свой постоянный цвет. */
+    private static final int[] SUBJECT_COLORS = {
+            Color.parseColor("#7C5CFF"), Color.parseColor("#3EC6FF"), Color.parseColor("#FF6FB5"),
+            Color.parseColor("#2ED3A0"), Color.parseColor("#FFB547"), Color.parseColor("#FF7A59"),
+            Color.parseColor("#5B8CFF"), Color.parseColor("#C86BFA"), Color.parseColor("#4DD8E8"),
+            Color.parseColor("#A3E05C")};
+
+    public static int subjectColor(String subject) {
+        if (subject == null || subject.isEmpty()) return ACCENT;
+        int h = subject.toLowerCase().trim().hashCode();
+        return SUBJECT_COLORS[Math.abs(h % SUBJECT_COLORS.length)];
+    }
+
+    /** Цвет с прозрачностью 0..255. */
+    public static int alpha(int color, int a) {
+        return Color.argb(a, Color.red(color), Color.green(color), Color.blue(color));
+    }
+
+    public static GradientDrawable stroked(Context c, int color, int stroke, float radiusDp) {
+        GradientDrawable g = rounded(c, color, radiusDp);
+        g.setStroke(Math.max(1, dp(c, 1)), stroke);
+        return g;
+    }
 
     public static int dp(Context c, float v) {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, c.getResources().getDisplayMetrics());
@@ -73,9 +100,9 @@ public class Ui {
 
     public static LinearLayout card(Context c) {
         LinearLayout l = vbox(c);
-        int p = dp(c, 14);
+        int p = dp(c, 15);
         l.setPadding(p, p, p, p);
-        l.setBackground(rounded(c, CARD, 18));
+        l.setBackground(stroked(c, CARD, STROKE, 20));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = dp(c, 10);
@@ -135,7 +162,11 @@ public class Ui {
     public static TextView markBadge(Context c, String value, int num, float sizeDp) {
         TextView t = tv(c, value, sizeDp * 0.45f, Color.WHITE, true);
         t.setGravity(Gravity.CENTER);
-        t.setBackground(rounded(c, markColor(num), sizeDp / 3f));
+        int col = markColor(num);
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{col, Color.rgb(Color.red(col) * 4 / 5, Color.green(col) * 4 / 5, Color.blue(col) * 4 / 5)});
+        g.setCornerRadius(dp(c, sizeDp / 3f));
+        t.setBackground(g);
         int s = dp(c, sizeDp);
         t.setLayoutParams(new LinearLayout.LayoutParams(s, s));
         return t;

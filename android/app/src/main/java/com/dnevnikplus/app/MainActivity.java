@@ -60,6 +60,7 @@ public class MainActivity extends Activity {
     private LinearLayout banner;
     private final List<TextView> tabLabels = new ArrayList<>();
     private final List<TextView> tabIcons = new ArrayList<>();
+    private final List<LinearLayout> tabItems = new ArrayList<>();
 
     @Override
     protected void onCreate(Bundle b) {
@@ -112,17 +113,29 @@ public class MainActivity extends Activity {
 
         LinearLayout head = Ui.hbox(this);
         int p = Ui.dp(this, 16);
-        head.setPadding(p, Ui.dp(this, 12), p, Ui.dp(this, 8));
+        head.setPadding(p, Ui.dp(this, 14), p, Ui.dp(this, 10));
         LinearLayout titles = Ui.vbox(this);
-        titles.addView(Ui.tv(this, "Дневник+", 24, Ui.TEXT, true));
+        LocalDate today = LocalDate.now();
+        TextView date = Ui.tv(this, (DAYS_FULL[today.getDayOfWeek().getValue() - 1] + ", " + ruDate(today)).toUpperCase(),
+                11, Ui.MUTED, true);
+        date.setLetterSpacing(0.08f);
+        titles.addView(date);
+        TextView title = Ui.tv(this, "Дневник+", 26, Ui.TEXT, true);
+        title.setPadding(0, Ui.dp(this, 4), 0, 0);
+        title.measure(0, 0);
+        title.getPaint().setShader(new android.graphics.LinearGradient(0, 0, Math.max(1, title.getMeasuredWidth()), 0,
+                new int[]{Color.WHITE, Color.parseColor("#C9B8FF"), Ui.ACCENT2}, null,
+                android.graphics.Shader.TileMode.CLAMP));
+        titles.addView(title);
         statusView = Ui.tv(this, "", 12, Ui.MUTED, false);
-        statusView.setPadding(0, Ui.dp(this, 3), 0, 0);
+        statusView.setPadding(0, Ui.dp(this, 4), 0, 0);
         titles.addView(statusView);
         head.addView(titles, Ui.weight(1));
         refreshBtn = Ui.tv(this, "⟳", 22, Ui.TEXT, true);
         refreshBtn.setGravity(Gravity.CENTER);
-        refreshBtn.setBackground(Ui.gradient(this, Ui.ACCENT, Color.parseColor("#4F8BFF"), 14));
-        refreshBtn.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
+        refreshBtn.setBackground(Ui.gradient(this, Ui.ACCENT, Color.parseColor("#4F8BFF"), 23));
+        refreshBtn.setElevation(Ui.dp(this, 6));
+        refreshBtn.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 46), Ui.dp(this, 46)));
         refreshBtn.setOnClickListener(v -> sync(true));
         head.addView(refreshBtn);
         root.addView(head);
@@ -140,16 +153,20 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
+        // Плавающая нижняя панель
         LinearLayout bar = Ui.hbox(this);
-        bar.setBackgroundColor(Color.parseColor("#12132B"));
+        int bp = Ui.dp(this, 6);
+        bar.setPadding(bp, bp, bp, bp);
+        bar.setBackground(Ui.stroked(this, Color.parseColor("#F01A1C3A"), Ui.STROKE, 26));
+        bar.setElevation(Ui.dp(this, 10));
         String[] icons = {"📅", "📝", "⭐", "⚙"};
         String[] names = {"Уроки", "ДЗ", "Оценки", "Ещё"};
         for (int i = 0; i < 4; i++) {
             final int idx = i;
             LinearLayout item = Ui.vbox(this);
             item.setGravity(Gravity.CENTER);
-            item.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
-            TextView ic = Ui.tv(this, icons[i], 20, Ui.TEXT, false);
+            item.setPadding(0, Ui.dp(this, 7), 0, Ui.dp(this, 7));
+            TextView ic = Ui.tv(this, icons[i], 19, Ui.TEXT, false);
             ic.setGravity(Gravity.CENTER);
             TextView lb = Ui.tv(this, names[i], 11, Ui.MUTED, true);
             lb.setGravity(Gravity.CENTER);
@@ -163,9 +180,13 @@ public class MainActivity extends Activity {
             });
             tabIcons.add(ic);
             tabLabels.add(lb);
+            tabItems.add(item);
             bar.addView(item, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         }
-        root.addView(bar);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.setMargins(Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 12));
+        root.addView(bar, blp);
         setContentView(root);
     }
 
@@ -218,8 +239,10 @@ public class MainActivity extends Activity {
         statusView.setText(statusText());
         for (int i = 0; i < 4; i++) {
             boolean on = i == tab;
-            tabLabels.get(i).setTextColor(on ? Ui.ACCENT2 : Ui.MUTED);
-            tabIcons.get(i).setAlpha(on ? 1f : 0.55f);
+            tabLabels.get(i).setTextColor(on ? Ui.TEXT : Ui.MUTED);
+            tabIcons.get(i).setAlpha(on ? 1f : 0.5f);
+            tabItems.get(i).setBackground(on ? Ui.gradient(this, Ui.alpha(Ui.ACCENT, 200), Ui.alpha(Ui.ACCENT2, 150), 20)
+                    : null);
         }
         banner.removeAllViews();
         if (Store.authFailed(this)) {
@@ -254,8 +277,9 @@ public class MainActivity extends Activity {
     }
 
     private TextView sectionTitle(String s) {
-        TextView t = Ui.tv(this, s, 13, Ui.MUTED, true);
-        t.setPadding(Ui.dp(this, 2), Ui.dp(this, 10), 0, Ui.dp(this, 8));
+        TextView t = Ui.tv(this, s, 12, Ui.MUTED, true);
+        t.setLetterSpacing(0.04f);
+        t.setPadding(Ui.dp(this, 4), Ui.dp(this, 14), 0, Ui.dp(this, 10));
         return t;
     }
 
@@ -306,7 +330,8 @@ public class MainActivity extends Activity {
             cell.setGravity(Gravity.CENTER);
             int pv = Ui.dp(this, 8);
             cell.setPadding(0, pv, 0, pv);
-            cell.setBackground(sel ? Ui.gradient(this, Ui.ACCENT, Ui.ACCENT2, 14) : Ui.rounded(this, Ui.CARD, 14));
+            cell.setBackground(sel ? Ui.gradient(this, Ui.ACCENT, Ui.ACCENT2, 16)
+                    : d.equals(today) ? Ui.stroked(this, Ui.CARD, Ui.ORANGE, 16) : Ui.stroked(this, Ui.CARD, Ui.STROKE, 16));
             TextView a = Ui.tv(this, DAYS_SHORT[i], 11, sel ? Ui.TEXT : Ui.MUTED, true);
             a.setGravity(Gravity.CENTER);
             TextView n = Ui.tv(this, String.valueOf(d.getDayOfMonth()), 17, Ui.TEXT, true);
@@ -358,59 +383,115 @@ public class MainActivity extends Activity {
     private TextView navBtn(String s) {
         TextView t = Ui.tv(this, s, 22, Ui.TEXT, true);
         t.setGravity(Gravity.CENTER);
-        t.setBackground(Ui.rounded(this, Ui.CARD, 12));
-        t.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 36)));
+        t.setBackground(Ui.stroked(this, Ui.CARD, Ui.STROKE, 18));
+        t.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 36)));
         return t;
     }
 
     private View lessonCard(final Data.Lesson l, boolean current) {
+        int col = Ui.subjectColor(l.subject);
         LinearLayout card = Ui.card(this);
-        if (current) card.setBackground(Ui.gradient(this, Color.parseColor("#3B2F8F"), Color.parseColor("#1F5A8F"), 18));
+        card.setPadding(Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14));
+        if (current) {
+            card.setBackground(Ui.gradient(this, Color.parseColor("#3D2F96"), Color.parseColor("#1C5C93"), 20));
+            card.setElevation(Ui.dp(this, 6));
+        }
         LinearLayout row = Ui.hbox(this);
         row.setGravity(Gravity.TOP);
 
-        TextView num = Ui.tv(this, l.num > 0 ? String.valueOf(l.num) : "•", 15, Ui.TEXT, true);
-        num.setGravity(Gravity.CENTER);
-        num.setBackground(Ui.gradient(this, Ui.ACCENT, Ui.ACCENT2, 12));
-        num.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 36)));
-        row.addView(num);
+        // Колонка времени
+        LinearLayout timeCol = Ui.vbox(this);
+        timeCol.setGravity(Gravity.CENTER_HORIZONTAL);
+        String start = l.startMin > 0 ? ScheduleWidget.fmt(l.startMin) : "";
+        String end = l.endMin > 0 ? ScheduleWidget.fmt(l.endMin) : "";
+        TextView st = Ui.tv(this, start.isEmpty() ? (l.num > 0 ? l.num + "" : "•") : start, 15, Ui.TEXT, true);
+        st.setGravity(Gravity.CENTER);
+        timeCol.addView(st);
+        TextView en = Ui.tv(this, end, 12, Ui.MUTED, false);
+        en.setGravity(Gravity.CENTER);
+        en.setPadding(0, Ui.dp(this, 3), 0, 0);
+        if (!end.isEmpty()) timeCol.addView(en);
+        if (l.num > 0) {
+            TextView nm = Ui.tv(this, l.num + " урок", 10, col, true);
+            nm.setGravity(Gravity.CENTER);
+            nm.setPadding(Ui.dp(this, 5), Ui.dp(this, 2), Ui.dp(this, 5), Ui.dp(this, 2));
+            nm.setBackground(Ui.rounded(this, Ui.alpha(col, 45), 8));
+            LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            nlp.topMargin = Ui.dp(this, 6);
+            timeCol.addView(nm, nlp);
+        }
+        row.addView(timeCol, new LinearLayout.LayoutParams(Ui.dp(this, 52), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // Цветная полоска предмета
+        View accent = new View(this);
+        accent.setBackground(Ui.gradient(this, col, Ui.alpha(col, 90), 3));
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(Ui.dp(this, 4), ViewGroup.LayoutParams.MATCH_PARENT);
+        alp.setMargins(Ui.dp(this, 6), Ui.dp(this, 1), Ui.dp(this, 12), Ui.dp(this, 1));
+        row.addView(accent, alp);
 
         LinearLayout mid = Ui.vbox(this);
-        mid.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 8), 0);
+        mid.setPadding(0, 0, Ui.dp(this, 8), 0);
         TextView name = Ui.tv(this, l.subject, 16, Ui.TEXT, true);
+        name.setMaxLines(2);
         if (l.cancelled) {
             name.setPaintFlags(name.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
             name.setAlpha(0.6f);
         }
         mid.addView(name);
-        StringBuilder info = new StringBuilder();
-        if (!l.hours.isEmpty()) info.append("🕒 ").append(l.hours);
-        if (!l.room.isEmpty()) info.append(info.length() > 0 ? "   " : "").append("📍 каб. ").append(l.room);
-        if (info.length() > 0) {
-            TextView t = Ui.tv(this, info.toString(), 13, Color.parseColor("#C9CCE6"), false);
-            t.setPadding(0, Ui.dp(this, 4), 0, 0);
+        if (!l.room.isEmpty()) {
+            TextView t = Ui.tv(this, "📍 Кабинет " + l.room, 13, Ui.SOFT, false);
+            t.setPadding(0, Ui.dp(this, 5), 0, 0);
             mid.addView(t);
         }
-        if (!l.teacher.isEmpty()) {
-            TextView t = Ui.tv(this, "👤 " + l.teacher, 12, Ui.MUTED, false);
-            t.setPadding(0, Ui.dp(this, 3), 0, 0);
+        TextView tch = Ui.tv(this, "👤 " + (l.teacher.isEmpty() ? "Учитель не указан" : l.teacher), 13,
+                l.teacher.isEmpty() ? Ui.alpha(Ui.MUTED, 150) : Ui.SOFT, false);
+        tch.setPadding(0, Ui.dp(this, 4), 0, 0);
+        tch.setMaxLines(2);
+        mid.addView(tch);
+        if (!l.topic.isEmpty()) {
+            TextView t = Ui.tv(this, l.topic, 12, Ui.MUTED, false);
+            t.setMaxLines(1);
+            t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            t.setPadding(0, Ui.dp(this, 4), 0, 0);
             mid.addView(t);
         }
         row.addView(mid, Ui.weight(1));
 
         LinearLayout marks = Ui.vbox(this);
         for (Data.Mark m : l.marks) {
-            TextView mb = Ui.markBadge(this, m.value, m.num, 32);
+            TextView mb = Ui.markBadge(this, m.value, m.num, 34);
             ((LinearLayout.LayoutParams) mb.getLayoutParams()).bottomMargin = Ui.dp(this, 4);
             marks.addView(mb);
         }
         row.addView(marks);
         card.addView(row);
 
+        if (current && l.endMin > l.startMin) {
+            LocalDateTime now = LocalDateTime.now();
+            int nowMin = now.getHour() * 60 + now.getMinute();
+            float prog = Math.max(0.03f, Math.min(1f, (nowMin - l.startMin) / (float) (l.endMin - l.startMin)));
+            LinearLayout track = Ui.hbox(this);
+            track.setBackground(Ui.rounded(this, Color.parseColor("#33FFFFFF"), 3));
+            View fill = new View(this);
+            fill.setBackground(Ui.gradient(this, Ui.GREEN, Ui.ACCENT2, 3));
+            track.addView(fill, new LinearLayout.LayoutParams(0, Ui.dp(this, 5), prog));
+            View rest = new View(this);
+            track.addView(rest, new LinearLayout.LayoutParams(0, Ui.dp(this, 5), 1f - prog));
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    Ui.dp(this, 5));
+            tlp.topMargin = Ui.dp(this, 12);
+            card.addView(track, tlp);
+            TextView left = Ui.tv(this, "До конца урока " + Math.max(0, l.endMin - nowMin) + " мин", 11,
+                    Color.parseColor("#CFE9FF"), true);
+            left.setPadding(0, Ui.dp(this, 5), 0, 0);
+            card.addView(left);
+        }
+
         if (current || l.cancelled || !l.works.isEmpty()) {
             LinearLayout chips = Ui.hbox(this);
-            chips.setPadding(0, Ui.dp(this, 8), 0, 0);
-            if (current) addChip(chips, "Идёт сейчас", Ui.GREEN, Color.parseColor("#06260F"));
+            chips.setPadding(0, Ui.dp(this, 10), 0, 0);
+            if (current) addChip(chips, "● Идёт сейчас", Ui.GREEN, Color.parseColor("#06260F"));
             if (l.cancelled) addChip(chips, "Отменён", Ui.RED, Color.WHITE);
             for (String w : l.works) addChip(chips, w, Ui.ORANGE, Color.parseColor("#2B1A00"));
             card.addView(chips);
@@ -423,7 +504,7 @@ public class MainActivity extends Activity {
             t.setLineSpacing(0, 1.15f);
             int pad = Ui.dp(this, 10);
             t.setPadding(pad, pad, pad, pad);
-            t.setBackground(Ui.rounded(this, Ui.CARD2, 12));
+            t.setBackground(Ui.rounded(this, current ? Color.parseColor("#33000000") : Ui.alpha(col, 30), 12));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.topMargin = Ui.dp(this, 10);
@@ -603,40 +684,131 @@ public class MainActivity extends Activity {
             if (m.num > 0 && m.avg) { sum += m.num; cnt++; }
             if (m.num > 0) hist[m.num]++;
         }
+        final boolean isCurrentQuarter = selectedQuarter == currentQuarter();
+        final double rf = GradeCalc.roundFrom(this);
+        List<String> subjects = new ArrayList<>(by.keySet());
+        Collections.sort(subjects);
+        // Четвертные: официальные (если сайт их отдаёт) или прогноз по среднему
+        int[] qHist = new int[6];
+        int official = 0;
+        Map<String, String> qMark = new LinkedHashMap<>();
+        Map<String, Boolean> qOfficial = new LinkedHashMap<>();
+        Map<String, Double> qAvg = new LinkedHashMap<>();
+        for (String subject : subjects) {
+            double as = 0;
+            int ac = 0;
+            for (Data.Mark mark : by.get(subject)) if (mark.num > 0 && mark.avg) { as += mark.num; ac++; }
+            double av = ac == 0 ? 0 : as / ac;
+            qAvg.put(subject, av);
+            String fin = isCurrentQuarter ? data.finalMark(subject) : "";
+            if (!fin.isEmpty()) {
+                qMark.put(subject, fin);
+                qOfficial.put(subject, true);
+                official++;
+            } else {
+                int pr = GradeCalc.predict(av, rf);
+                qMark.put(subject, pr == 0 ? "—" : String.valueOf(pr));
+                qOfficial.put(subject, false);
+            }
+            int num = 0;
+            try { num = Integer.parseInt(qMark.get(subject)); } catch (Exception ignored) { }
+            if (num >= 1 && num <= 5) qHist[num]++;
+        }
+
         LinearLayout hero = Ui.card(this);
-        hero.setBackground(Ui.gradient(this, Color.parseColor("#6A4DFF"), Color.parseColor("#1E8FD6"), 20));
-        hero.addView(Ui.tv(this, "Средний балл за четверть", 14, Color.parseColor("#E3DCFF"), true));
-        TextView big = Ui.tv(this, cnt == 0 ? "—" : String.format(Locale.US, "%.2f", sum / cnt), 40, Ui.TEXT, true);
-        big.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 10));
-        hero.addView(big);
+        hero.setBackground(Ui.gradient(this, Color.parseColor("#6A4DFF"), Color.parseColor("#1E8FD6"), 22));
+        hero.setElevation(Ui.dp(this, 6));
+        LinearLayout heroTop = Ui.hbox(this);
+        LinearLayout heroLeft = Ui.vbox(this);
+        heroLeft.addView(Ui.tv(this, "Средний балл за четверть", 13, Color.parseColor("#E3DCFF"), true));
+        TextView big = Ui.tv(this, cnt == 0 ? "—" : String.format(Locale.US, "%.2f", sum / cnt), 42, Ui.TEXT, true);
+        big.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 4));
+        heroLeft.addView(big);
+        heroLeft.addView(Ui.tv(this, quarterMarks.size() + " оценок · " + subjects.size() + " предметов", 12,
+                Color.parseColor("#DCD6FF"), false));
+        heroTop.addView(heroLeft, Ui.weight(1));
+        TextView calcBtn = Ui.tv(this, "🧮\nКальку-\nлятор", 11, Ui.TEXT, true);
+        calcBtn.setGravity(Gravity.CENTER);
+        calcBtn.setLineSpacing(0, 1.1f);
+        int cp = Ui.dp(this, 10);
+        calcBtn.setPadding(cp, cp, cp, cp);
+        calcBtn.setBackground(Ui.rounded(this, Color.parseColor("#33FFFFFF"), 16));
+        calcBtn.setOnClickListener(v -> pickCalcSubject(subjects, by, qOfficial, qMark));
+        heroTop.addView(calcBtn);
+        hero.addView(heroTop);
+        TextView hl = Ui.tv(this, "Оценки:", 11, Color.parseColor("#E3DCFF"), true);
+        hl.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 6));
+        hero.addView(hl);
         LinearLayout hrow = Ui.hbox(this);
         for (int g = 5; g >= 2; g--) addChip(hrow, g + " × " + hist[g], Color.parseColor("#33000000"), Ui.TEXT);
         hero.addView(hrow);
+        TextView ql = Ui.tv(this, official > 0 ? "Четвертные:" : "Четвертные (прогноз по среднему):", 11,
+                Color.parseColor("#E3DCFF"), true);
+        ql.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 6));
+        hero.addView(ql);
+        LinearLayout qrow = Ui.hbox(this);
+        for (int g = 5; g >= 2; g--) {
+            if (qHist[g] == 0) continue;
+            addChip(qrow, "«" + g + "» — " + qHist[g], Ui.alpha(Ui.markColor(g), 200), Color.parseColor("#10122A"));
+        }
+        hero.addView(qrow);
         content.addView(hero);
 
-        content.addView(sectionTitle("ПО ПРЕДМЕТАМ"));
-        List<String> subjects = new ArrayList<>(by.keySet());
-        Collections.sort(subjects);
+        content.addView(sectionTitle("ПО ПРЕДМЕТАМ"
+                + (official > 0 && !data.periodName.isEmpty() ? " · ИТОГ: " + data.periodName.toUpperCase() : "")));
         for (final String subject : subjects) {
             final List<Data.Mark> marks = by.get(subject);
-            double averageSum = 0;
-            int count = 0;
-            for (Data.Mark mark : marks) if (mark.num > 0 && mark.avg) { averageSum += mark.num; count++; }
+            final double average = qAvg.get(subject);
+            final boolean off = qOfficial.get(subject);
+            final String qm = qMark.get(subject);
+            int col = Ui.subjectColor(subject);
             LinearLayout card = Ui.card(this);
             ((LinearLayout.LayoutParams) card.getLayoutParams()).bottomMargin = Ui.dp(this, 8);
             LinearLayout top = Ui.hbox(this);
+            top.setGravity(Gravity.TOP);
+            View accent = new View(this);
+            accent.setBackground(Ui.rounded(this, col, 3));
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(Ui.dp(this, 4), Ui.dp(this, 40));
+            alp.rightMargin = Ui.dp(this, 10);
+            top.addView(accent, alp);
+            LinearLayout info = Ui.vbox(this);
             TextView nm = Ui.tv(this, subject, 15, Ui.TEXT, true);
-            top.addView(nm, Ui.weight(1));
-            if (count > 0) {
-                double average = averageSum / count;
-                top.addView(Ui.tv(this, String.format(Locale.US, "%.2f", average), 18, Ui.avgColor(average), true));
+            nm.setMaxLines(2);
+            info.addView(nm);
+            int count = 0;
+            for (Data.Mark mark : marks) if (mark.num > 0 && mark.avg) count++;
+            String line = count == 0 ? "Без числовых оценок"
+                    : "Средний " + String.format(Locale.US, "%.2f", average) + " · " + count + " оц.";
+            TextView avgT = Ui.tv(this, line, 12, count == 0 ? Ui.MUTED : Ui.avgColor(average), true);
+            avgT.setPadding(0, Ui.dp(this, 5), 0, 0);
+            info.addView(avgT);
+            String hint = calcHint(marks, average, count, rf);
+            if (!hint.isEmpty()) {
+                TextView ht = Ui.tv(this, hint, 11, Ui.MUTED, false);
+                ht.setPadding(0, Ui.dp(this, 3), 0, 0);
+                info.addView(ht);
             }
+            top.addView(info, Ui.weight(1));
+
+            LinearLayout qBox = Ui.vbox(this);
+            qBox.setGravity(Gravity.CENTER_HORIZONTAL);
+            int qn = 0;
+            try { qn = Integer.parseInt(qm); } catch (Exception ignored) { }
+            TextView qb = Ui.markBadge(this, qm, qn, 44);
+            if (!off) qb.setBackground(Ui.stroked(this, Ui.alpha(Ui.markColor(qn), 55), Ui.markColor(qn), 14));
+            qBox.addView(qb);
+            TextView ql2 = Ui.tv(this, off ? "четверть" : "прогноз", 10, off ? Ui.TEXT : Ui.MUTED, true);
+            ql2.setGravity(Gravity.CENTER);
+            ql2.setPadding(0, Ui.dp(this, 4), 0, 0);
+            qBox.addView(ql2);
+            top.addView(qBox);
             card.addView(top);
+
             LinearLayout chips = Ui.hbox(this);
-            chips.setPadding(0, Ui.dp(this, 8), 0, 0);
+            chips.setPadding(0, Ui.dp(this, 10), 0, 0);
             List<Data.Mark> chronological = new ArrayList<>(marks);
             Collections.reverse(chronological);
-            int from = Math.max(0, chronological.size() - 10);
+            int from = Math.max(0, chronological.size() - 12);
             for (int i = from; i < chronological.size(); i++) {
                 TextView badge = Ui.markBadge(this, chronological.get(i).value, chronological.get(i).num, 28);
                 ((LinearLayout.LayoutParams) badge.getLayoutParams()).rightMargin = Ui.dp(this, 5);
@@ -646,8 +818,21 @@ public class MainActivity extends Activity {
             hs.setHorizontalScrollBarEnabled(false);
             hs.addView(chips);
             card.addView(hs);
-            card.setOnClickListener(v -> showSubjectMarks(subject, marks));
-            hs.setOnClickListener(v -> showSubjectMarks(subject, marks));
+
+            LinearLayout actions = Ui.hbox(this);
+            actions.setPadding(0, Ui.dp(this, 10), 0, 0);
+            TextView calc = Ui.chip(this, "🧮 Сколько нужно?", Ui.alpha(Ui.ACCENT, 70), Ui.TEXT);
+            calc.setOnClickListener(v -> GradeCalc.show(this, subject, marks, off ? qm : ""));
+            actions.addView(calc);
+            TextView all = Ui.chip(this, "Все оценки", Ui.CARD2, Ui.SOFT);
+            all.setOnClickListener(v -> showSubjectMarks(subject, marks));
+            LinearLayout.LayoutParams alp2 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            alp2.leftMargin = Ui.dp(this, 6);
+            actions.addView(all, alp2);
+            card.addView(actions);
+
+            card.setOnClickListener(v -> GradeCalc.show(this, subject, marks, off ? qm : ""));
             content.addView(card);
         }
 
@@ -672,6 +857,30 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Короткая подсказка под предметом: сколько пятёрок до следующей оценки. */
+    private String calcHint(List<Data.Mark> marks, double average, int count, double rf) {
+        if (count == 0) return "";
+        int sum = 0;
+        for (Data.Mark m : marks) if (m.num > 0 && m.avg) sum += m.num;
+        int pr = GradeCalc.predict(average, rf);
+        if (pr >= 5) {
+            int sp = GradeCalc.spare(sum, count, GradeCalc.threshold(5, rf), 4);
+            return sp == 0 ? "«5» на грани — следующая четвёрка опустит" : "«5» держится · запас: " + GradeCalc.word(4, sp);
+        }
+        int k = GradeCalc.need(sum, count, GradeCalc.threshold(pr + 1, rf), 5);
+        return k > 0 ? "До «" + (pr + 1) + "»: ещё " + GradeCalc.word(5, k) : "";
+    }
+
+    private void pickCalcSubject(final List<String> subjects, final Map<String, List<Data.Mark>> by,
+                                 final Map<String, Boolean> off, final Map<String, String> qm) {
+        if (subjects.isEmpty()) return;
+        String[] items = subjects.toArray(new String[0]);
+        dialog().setTitle("🧮 Калькулятор: выберите предмет").setItems(items, (d, w) -> {
+            String s = items[w];
+            GradeCalc.show(this, s, by.get(s), Boolean.TRUE.equals(off.get(s)) ? qm.get(s) : "");
+        }).setNegativeButton("Отмена", null).show();
+    }
+
     private String shortDate(String iso) {
         try {
             LocalDate d = LocalDate.parse(iso);
@@ -688,7 +897,9 @@ public class MainActivity extends Activity {
             if (!m.type.isEmpty()) sb.append("   ").append(m.type);
             sb.append("\n");
         }
-        dialog().setTitle(subject).setMessage(sb.toString().trim()).setPositiveButton("Закрыть", null).show();
+        dialog().setTitle(subject).setMessage(sb.toString().trim()).setPositiveButton("Закрыть", null)
+                .setNeutralButton("🧮 Калькулятор", (d, w) -> GradeCalc.show(this, subject, ms, data.finalMark(subject)))
+                .show();
     }
 
     // ───── Ещё (настройки) ─────
@@ -727,6 +938,17 @@ public class MainActivity extends Activity {
             TextView e = Ui.tv(this, "Диагностика: " + err, 11, Color.parseColor("#FFB4C0"), false);
             e.setPadding(0, Ui.dp(this, 8), 0, 0);
             acc.addView(e);
+        }
+        if (WebSync.isWeb(this)) {
+            String lk = Store.get(this, "diagLessonKeys");
+            String mk = Store.get(this, "diagMarksKeys");
+            if (!lk.isEmpty() || !mk.isEmpty()) {
+                TextView d = Ui.tv(this, "Поля сайта — урок: " + (lk.isEmpty() ? "—" : lk) + "\nпредмет: "
+                        + (mk.isEmpty() ? "—" : mk), 10, Ui.alpha(Ui.MUTED, 170), false);
+                d.setPadding(0, Ui.dp(this, 8), 0, 0);
+                d.setTextIsSelectable(true);
+                acc.addView(d);
+            }
         }
         content.addView(acc);
 

@@ -43,6 +43,19 @@ public class Data {
     public Map<String, List<Lesson>> byDate = new TreeMap<>();
     public List<Mark> marks = new ArrayList<>();
     public List<Hw> homework = new ArrayList<>();
+    /** Итог за текущий период по предметам (ключ — название предмета в нижнем регистре). */
+    public Map<String, JSONObject> period = new HashMap<>();
+    public String periodName = "";
+
+    public JSONObject periodFor(String subject) {
+        return subject == null ? null : period.get(subject.toLowerCase().trim());
+    }
+
+    /** Итоговая оценка за период с сайта/сервера или "" если её ещё нет. */
+    public String finalMark(String subject) {
+        JSONObject o = periodFor(subject);
+        return o == null ? "" : o.optString("final", "");
+    }
 
     public List<Lesson> day(LocalDate d) {
         List<Lesson> l = byDate.get(d.toString());
@@ -243,6 +256,36 @@ public class Data {
                 if (a.num != b.num) return Integer.compare(a.num, b.num);
                 return Integer.compare(a.startMin, b.startMin);
             });
+        }
+
+        // Учитель по предмету (если в самом уроке его нет)
+        try {
+            String st = Store.get(c, "subjectTeachers");
+            if (!st.isEmpty()) {
+                JSONObject map = new JSONObject(st);
+                for (List<Lesson> l : d.byDate.values()) {
+                    for (Lesson ls : l) {
+                        if (ls.teacher.isEmpty()) ls.teacher = map.optString(ls.subject.toLowerCase().trim(), "");
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        // Итоги за период
+        try {
+            String pm = Store.get(c, "periodMarks");
+            if (!pm.isEmpty()) {
+                JSONObject o = new JSONObject(pm);
+                java.util.Iterator<String> it = o.keys();
+                while (it.hasNext()) {
+                    String k = it.next();
+                    if (k.startsWith("_")) continue;
+                    JSONObject v = o.optJSONObject(k);
+                    if (v != null) d.period.put(k, v);
+                }
+                d.periodName = o.optString("_period", "");
+            }
+        } catch (Exception ignored) {
         }
 
         // Заполняем недостающие поля у ДЗ и сортируем

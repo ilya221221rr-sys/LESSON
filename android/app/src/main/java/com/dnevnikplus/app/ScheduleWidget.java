@@ -24,6 +24,7 @@ public class ScheduleWidget extends AppWidgetProvider {
     private static final int[] SUB = {R.id.s0, R.id.s1, R.id.s2, R.id.s3, R.id.s4, R.id.s5, R.id.s6, R.id.s7};
     private static final int[] TIM = {R.id.t0, R.id.t1, R.id.t2, R.id.t3, R.id.t4, R.id.t5, R.id.t6, R.id.t7};
     private static final int[] HW = {R.id.h0, R.id.h1, R.id.h2, R.id.h3, R.id.h4, R.id.h5, R.id.h6, R.id.h7};
+    private static final int[] CLK = {R.id.k0, R.id.k1, R.id.k2, R.id.k3, R.id.k4, R.id.k5, R.id.k6, R.id.k7};
 
     @Override
     public void onUpdate(Context c, AppWidgetManager m, int[] ids) {
@@ -89,6 +90,7 @@ public class ScheduleWidget extends AppWidgetProvider {
 
         if (Store.token(c).isEmpty()) {
             v.setTextViewText(R.id.w_title, "Дневник+");
+            v.setTextViewText(R.id.w_day, "📚");
             v.setTextViewText(R.id.w_sub, "");
             v.setTextViewText(R.id.w_empty, "Откройте приложение и войдите в Дневник.ру");
             v.setViewVisibility(R.id.w_empty, View.VISIBLE);
@@ -123,6 +125,9 @@ public class ScheduleWidget extends AppWidgetProvider {
         else if (shown.equals(today.plusDays(1))) title = "Завтра · " + dayName(shown);
         else title = dayName(shown);
         v.setTextViewText(R.id.w_title, title);
+        LocalDate badgeDay = shown != null ? shown : today;
+        v.setTextViewText(R.id.w_day, badgeDay.getDayOfMonth() + "\n"
+                + badgeDay.getDayOfWeek().getDisplayName(TextStyle.SHORT, new Locale("ru")).replace(".", ""));
 
         if (shown == null) {
             v.setTextViewText(R.id.w_sub, "");
@@ -137,21 +142,48 @@ public class ScheduleWidget extends AppWidgetProvider {
                 if (ls.startMin > 0 && (min < 0 || ls.startMin < min)) min = ls.startMin;
                 if (ls.endMin > max) max = ls.endMin;
             }
+            boolean isToday = shown.equals(today);
             String sub = l.size() + " " + plural(l.size());
             if (min > 0 && max > 0) sub += " · " + fmt(min) + "–" + fmt(max);
+            if (isToday) {
+                for (Data.Lesson ls : l) {
+                    if (ls.startMin > 0 && nowMin >= ls.startMin && nowMin <= ls.endMin) {
+                        sub = "Сейчас: " + ls.subject + " до " + fmt(ls.endMin);
+                        break;
+                    }
+                    if (ls.startMin > nowMin) {
+                        sub = "Далее: " + ls.subject + " в " + fmt(ls.startMin)
+                                + (ls.room.isEmpty() ? "" : " · каб. " + ls.room);
+                        break;
+                    }
+                }
+            }
             v.setTextViewText(R.id.w_sub, sub);
 
             int n = Math.min(l.size(), ROW.length);
             for (int i = 0; i < n; i++) {
                 Data.Lesson ls = l.get(i);
+                boolean now = isToday && ls.startMin > 0 && nowMin >= ls.startMin && nowMin <= ls.endMin;
+                boolean past = isToday && ls.endMin > 0 && nowMin > ls.endMin;
                 v.setViewVisibility(ROW[i], View.VISIBLE);
+                v.setInt(ROW[i], "setBackgroundResource",
+                        now ? R.drawable.widget_row_now : past ? R.drawable.widget_row_past : R.drawable.widget_row_bg);
+                v.setInt(NUM[i], "setBackgroundResource",
+                        now ? R.drawable.widget_num_now : past ? R.drawable.widget_num_past : R.drawable.widget_num_bg);
                 v.setTextViewText(NUM[i], ls.num > 0 ? String.valueOf(ls.num) : String.valueOf(i + 1));
                 v.setTextViewText(SUB[i], (ls.cancelled ? "✕ " : "") + ls.subject);
+                v.setTextColor(SUB[i], past ? 0xFF9A9EC2 : 0xFFFFFFFF);
                 StringBuilder t = new StringBuilder();
-                if (!ls.hours.isEmpty()) t.append(ls.hours);
-                if (!ls.room.isEmpty()) t.append(t.length() > 0 ? " · " : "").append("каб. ").append(ls.room);
+                if (!ls.room.isEmpty()) t.append("каб. ").append(ls.room);
+                if (!ls.teacher.isEmpty()) t.append(t.length() > 0 ? " · " : "").append(ls.teacher);
                 for (Data.Mark mk : ls.marks) t.append("  ★").append(mk.value);
+                if (t.length() == 0 && !ls.topic.isEmpty()) t.append(ls.topic);
                 v.setTextViewText(TIM[i], t.toString());
+                v.setViewVisibility(TIM[i], t.length() == 0 ? View.GONE : View.VISIBLE);
+                v.setTextColor(TIM[i], now ? 0xFFE6F4FF : past ? 0xFF7E84B3 : 0xFFB5B9D8);
+                String clk = ls.startMin > 0 ? fmt(ls.startMin) + (ls.endMin > 0 ? "\n" + fmt(ls.endMin) : "") : ls.hours;
+                v.setTextViewText(CLK[i], clk);
+                v.setTextColor(CLK[i], past ? 0xFF7E84B3 : 0xFFD6D9F2);
                 String hw = "";
                 for (Data.Hw h : ls.hw) {
                     if (!h.text.isEmpty() && !h.done) {
