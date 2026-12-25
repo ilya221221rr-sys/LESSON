@@ -163,13 +163,13 @@ public class ScheduleWidget extends AppWidgetProvider {
             int n = Math.min(l.size(), ROW.length);
             for (int i = 0; i < n; i++) {
                 Data.Lesson ls = l.get(i);
-                boolean now = isToday && ls.startMin > 0 && nowMin >= ls.startMin && nowMin <= ls.endMin;
+                boolean cur = isToday && ls.startMin > 0 && nowMin >= ls.startMin && nowMin <= ls.endMin;
                 boolean past = isToday && ls.endMin > 0 && nowMin > ls.endMin;
                 v.setViewVisibility(ROW[i], View.VISIBLE);
                 v.setInt(ROW[i], "setBackgroundResource",
-                        now ? R.drawable.widget_row_now : past ? R.drawable.widget_row_past : R.drawable.widget_row_bg);
+                        cur ? R.drawable.widget_row_now : past ? R.drawable.widget_row_past : R.drawable.widget_row_bg);
                 v.setInt(NUM[i], "setBackgroundResource",
-                        now ? R.drawable.widget_num_now : past ? R.drawable.widget_num_past : R.drawable.widget_num_bg);
+                        cur ? R.drawable.widget_num_now : past ? R.drawable.widget_num_past : R.drawable.widget_num_bg);
                 v.setTextViewText(NUM[i], ls.num > 0 ? String.valueOf(ls.num) : String.valueOf(i + 1));
                 v.setTextViewText(SUB[i], (ls.cancelled ? "✕ " : "") + ls.subject);
                 v.setTextColor(SUB[i], past ? 0xFF9A9EC2 : 0xFFFFFFFF);
@@ -180,7 +180,7 @@ public class ScheduleWidget extends AppWidgetProvider {
                 if (t.length() == 0 && !ls.topic.isEmpty()) t.append(ls.topic);
                 v.setTextViewText(TIM[i], t.toString());
                 v.setViewVisibility(TIM[i], t.length() == 0 ? View.GONE : View.VISIBLE);
-                v.setTextColor(TIM[i], now ? 0xFFE6F4FF : past ? 0xFF7E84B3 : 0xFFB5B9D8);
+                v.setTextColor(TIM[i], cur ? 0xFFE6F4FF : past ? 0xFF7E84B3 : 0xFFB5B9D8);
                 String clk = ls.startMin > 0 ? fmt(ls.startMin) + (ls.endMin > 0 ? "\n" + fmt(ls.endMin) : "") : ls.hours;
                 v.setTextViewText(CLK[i], clk);
                 v.setTextColor(CLK[i], past ? 0xFF7E84B3 : 0xFFD6D9F2);
